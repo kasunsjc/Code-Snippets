@@ -18,13 +18,15 @@ The foundation article,
 [Getting started with the AKS Flux extension](https://kasunrajapakse.me/blog/flux-gitops-aks-extension-getting-started/),
 uses `cluster-config` and the optional Podinfo sample. The Kustomize manifests now
 live at `gitops/kustomize`; update older examples to use that path.
-The Helm lesson adds its own configuration; it does not replace the first lesson.
+The Helm and image automation lessons add their own configurations; neither
+replaces the first lesson.
 
 | Layer or lesson | Files | Azure configuration / source namespace | Application namespace |
 | --- | --- | --- | --- |
 | Shared foundation | [terraform/main.tf](terraform/main.tf) | Managed extension in `flux-system` | Shared AKS cluster |
 | Git + Kustomize | [terraform/kustomize-demo.tf](terraform/kustomize-demo.tf), [gitops/kustomize/apps](gitops/kustomize/apps), [gitops/kustomize/infra](gitops/kustomize/infra) | `cluster-config` | `flux-demo` |
 | Helm chart in Git | [terraform/helm-demo.tf](terraform/helm-demo.tf), [gitops/helm](gitops/helm) | `helm-demo-config` | `kubeplay-helm` |
+| Image automation | [terraform/image-automation-demo.tf](terraform/image-automation-demo.tf), [gitops/image-automation](gitops/image-automation) | `image-demo-config` | `flux-image-demo` |
 
 ### Setup Once
 
@@ -51,8 +53,12 @@ can then concentrate on its source and release.
   Focus on [gitrepository.yaml](gitops/helm/gitrepository.yaml) and
   [helmrelease.yaml](gitops/helm/helmrelease.yaml), change `ui.title`, publish,
   and observe the release revision.
+- **Image automation:** run `bash deploy.sh --demo image-automation`, then follow
+  [Automate Image Updates](#automate-image-updates). Watch Flux select an image,
+  commit the marked field to a bot branch, and roll out the change after review
+  and merge.
 
-Both demos reconcile independently and appear as separate Azure portal entries.
+All demos reconcile independently and appear as separate Azure portal entries.
 The Helm lesson currently teaches **a chart stored in Git**, not a published HTTP
 `HelmRepository`. Keep a future Helm repository, Blob, or OCI lesson in its own
 GitOps directory, Azure configuration, configuration namespace, and application
@@ -81,7 +87,8 @@ terraform -chdir=terraform apply -var='enabled_demos=["kustomize"]'
 Review the plan to confirm only the Helm configuration is being removed. For direct
 Terraform commands below, export `ARM_SUBSCRIPTION_ID` in the same shell first.
 To remove Kustomize instead, use `enabled_demos=["helm"]`; an empty list removes
-both configurations but retains the cluster and extension.
+all configurations but retains the cluster and extension. Include
+`"image-automation"` in the list if you want to retain that lesson too.
 Pruning removes the Helm resources and `kubeplay-helm` namespace, including its
 demo data; confirm the uninstall and check for retained volumes afterward.
 The Kustomize foundation and managed extension remain.
@@ -143,6 +150,8 @@ flowchart TB
 5. The `apps` Kustomization reconciles the exact directory selected by `gitops_path`.
    An optional separate Azure Flux configuration, `helm-demo-config`, reconciles
    `gitops_helm_path` through its own `helm` Kustomization.
+   The image lesson similarly uses `image-demo-config`, `gitops_image_path`
+   and the `images` Kustomization.
    Namespaces and prerequisites must be included in that configuration or already
    exist. This demo does not require an `infra/apps` layout in the external repo.
 6. Failed reconciliation retries every 30 seconds; the basic Kustomization has a
@@ -165,8 +174,9 @@ from self-managed Flux installation.
 | Terraform | Resource group, AKS, Flux extension, independent Azure Flux configurations. |
 | AKS | Node resource group, node VMs, disks and cluster networking. |
 | Managed extension | Flux controllers and Azure configuration agents in `flux-system`. |
-| Azure configuration agents | GitRepository and Flux Kustomizations in `cluster-config` and, when enabled, `helm-demo-config`. |
+| Azure configuration agents | Managed GitRepository and Flux Kustomizations in each selected configuration namespace. |
 | External application Git repository and Flux | Resources declared at the selected Git path. |
+| Operator | Image lesson Git write Secret in `image-demo-config`, outside Git and Terraform state. |
 
 Terraform's explicit dependency ensures the configuration is destroyed before
 the extension. The cluster is destroyed only after its configuration and extension.
@@ -208,7 +218,9 @@ contributors should be able to modify the tracked source. Apply workload securit
 controls, probes and resource limits in your application repository. The optional
 Podinfo sample includes non-root execution, a read-only root filesystem, resource
 limits, probes, and a namespace enforcing restricted Pod Security. Image automation
-is not enabled; image-version changes must be reviewed and committed to Git.
+is disabled unless selected with `--demo image-automation` or `--demo all`.
+That lesson proposes image-version commits on a separate branch; deployment still
+requires review and merge into the reconciled branch.
 
 For production, evaluate a private/restricted API endpoint, Entra ID and Azure
 RBAC with local accounts disabled, namespace-scoped tenant configurations,
@@ -244,12 +256,21 @@ AKS-Flux-Extension/
         kustomization.yaml
         namespace.yaml
         rbac.yaml
+    image-automation/
+      kustomization.yaml
+      namespace.yaml
+      deployment.yaml
+      service.yaml
+      gitrepository.yaml
+      imagepolicy.yaml
+      imageupdateautomation.yaml
   terraform/
     versions.tf
     variables.tf
     main.tf
     kustomize-demo.tf
     helm-demo.tf
+    image-automation-demo.tf
     outputs.tf
     terraform.tfvars.example
 ```
@@ -395,6 +416,173 @@ with the deployed image. To request the HTML response from the CLI instead:
 ```bash
 curl --fail --silent --show-error --user-agent 'Mozilla/5.0' http://localhost:9898/
 ```
+
+### Automate Image Updates
+
+This lesson reuses the existing Terraform state, resource group, AKS cluster and
+`microsoft.flux` extension. The deploy script adds to existing selections, so
+running it after Kustomize or Helm retains those lessons. `--demo all` includes
+image automation and therefore also needs the Git write credential described here.
+
+Terraform enables the managed `image-reflector-controller` and
+`image-automation-controller` only while this lesson is selected, using
+[Microsoft's extension settings](https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/tutorial-use-gitops-flux2#deploy-the-flux-extension-with-extra-parameters).
+Do not install a second Flux instance.
+
+#### Configure The Source And Write Credential
+
+1. Publish [gitops/image-automation](gitops/image-automation) to your own public
+   repository on the branch already configured by `git_branch`.
+2. Keep the same ignored Terraform variables file. Defaults work for a fork of
+   this repository; override these values only if needed:
+
+   ```hcl
+   gitops_image_path     = "./AKS-Flux-Extension/gitops/image-automation"
+   image_push_branch     = "feature/flux-image-updates"
+   image_git_secret_name = "image-demo-git-auth"
+   ```
+
+   `git_repository_url` and `git_branch` are shared with the other lessons.
+   Terraform's post-build substitution injects those values, the bot branch,
+   update directory and Secret name into the GitOps resources. You do not need
+   to hard-code your repository URL in the YAML. Select a narrow, non-root
+   `gitops_image_path`; the bot only updates marked YAML fields under that path.
+   The bot branch must differ from `git_branch` and must be a dedicated
+   `feature/...` branch. Do not use a developer's existing branch: Flux can
+   replace the bot branch's history when refreshing its proposal.
+3. On a fresh setup, run `bash deploy.sh --demo setup` first to provision the
+   shared cluster and select its kubectl context. Skip this if already deployed.
+4. Create a fine-grained GitHub token for **only your demo repository**, with
+   **Contents: Read and write**. Keep branch protection on the reconciled branch.
+   Flux does not create a PR, so the token does not need PR permissions.
+   Use a dedicated automation identity in real environments.
+5. Store the Git username and token in files **outside the repository**, with
+   owner-only permissions. The files must contain only the respective value.
+   Use your password manager or secure editor; do not paste tokens into command
+   arguments, shell history, Terraform variables, or Git manifests.
+
+   ```bash
+   kubectl create namespace image-demo-config --dry-run=client -o yaml | kubectl apply -f -
+   kubectl create secret generic image-demo-git-auth -n image-demo-config \
+     --from-file=username=/secure/path/git-username \
+     --from-file=password=/secure/path/git-token \
+     --dry-run=client -o yaml | kubectl apply -f -
+   ```
+
+   Match the Secret name to `image_git_secret_name` if overridden. The Secret is
+   an operator-managed prerequisite in `image-demo-config`; it is not tracked by
+   Git or stored in Terraform state. Remove temporary credential files securely
+   when no longer needed, and revoke the token when finishing the lesson.
+6. Deploy the new lesson:
+
+   ```bash
+   bash deploy.sh --demo image-automation
+   ```
+
+   Terraform options are forwarded as before; for example:
+
+   ```bash
+   bash deploy.sh --demo image-automation \
+     -var='image_push_branch=feature/podinfo-updates'
+   ```
+
+   Persist overrides in the ignored variables file for subsequent deploys.
+   The script waits for both controller Deployments, then displays resource
+   status. That is not proof of a successful Git push; verify the conditions below.
+
+#### Follow The Automation Loop
+
+The new Azure portal GitOps entry is `image-demo-config`, with Flux Kustomization
+`image-demo-config-images`. Its public Azure-managed source reads the reconciled
+branch without credentials. A **separate**, Git-owned
+[GitRepository](gitops/image-automation/gitrepository.yaml), `image-demo-writer`,
+uses the write Secret; do not patch the Azure-managed source.
+
+1. [ImageRepository](gitops/image-automation/imagepolicy.yaml) scans public
+   `ghcr.io/stefanprodan/podinfo` every minute. No ACR or registry credentials are
+   provisioned for this focused demo.
+2. The `podinfo` ImagePolicy selects the highest stable tag matching
+   `>=6.7.1 <6.8.0`. The Deployment starts at `6.7.0`, so existing registry tags
+   can demonstrate an update without building or publishing your own image.
+3. [ImageUpdateAutomation](gitops/image-automation/imageupdateautomation.yaml)
+   checks out `git_branch`, updates only fields with the
+   `{"$imagepolicy": "image-demo-config:podinfo"}` marker, and commits to
+   `image_push_branch` every minute when an update is needed.
+4. Review and merge the bot's change. Flux then reads the merged commit and
+   reconciles the Deployment in `flux-image-demo`. The image controller never
+   changes running pods directly, and the other demos' images are not marked
+   or managed by this lesson.
+
+Wait for resources to be created before checking their Ready conditions:
+
+```bash
+kubectl wait --for=create imagepolicy/podinfo -n image-demo-config --timeout=600s
+kubectl wait --for=condition=Ready imagerepository/podinfo -n image-demo-config --timeout=300s
+kubectl wait --for=condition=Ready imagepolicy/podinfo -n image-demo-config --timeout=300s
+kubectl wait --for=create imageupdateautomation/podinfo -n image-demo-config --timeout=600s
+kubectl wait --for=condition=Ready gitrepository/image-demo-writer -n image-demo-config --timeout=300s
+kubectl wait --for=condition=Ready imageupdateautomation/podinfo -n image-demo-config --timeout=300s
+kubectl describe imagepolicy podinfo -n image-demo-config
+kubectl describe imageupdateautomation podinfo -n image-demo-config
+```
+
+Confirm `status.lastPushCommit` is populated and inspect the commit on your bot
+branch. Ready alone can also mean "no changes needed." For a fork on GitHub, open
+a PR yourself, replacing the repository, base and head if overridden:
+
+```bash
+gh pr create --repo YOUR-ACCOUNT/Code-Snippets --base main \
+  --head feature/flux-image-updates --title "Update Podinfo image" \
+  --body "Image update proposed by Flux; review the selected version before merging."
+```
+
+After reviewing and merging, wait for the image in Kubernetes to match the Git
+commit. The source and Kustomization each poll every minute:
+
+```bash
+kubectl get deployment podinfo -n flux-image-demo \
+  -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+kubectl rollout status deployment/podinfo -n flux-image-demo --timeout=300s
+kubectl port-forward -n flux-image-demo service/podinfo 9899:9898
+```
+
+Open <http://localhost:9899>. A rollout status before the new Git revision is
+reconciled can report success for the old image; check the image value first.
+To repeat the lesson, widen the policy to another minor range and publish that
+change on the reconciled branch. Resetting only the Deployment in Kubernetes
+will be corrected by GitOps and does not demonstrate a new image commit.
+
+#### Troubleshooting And Removing Only This Lesson
+
+- Missing image CRDs or controller Deployments: check the managed extension
+  provisioning status and its two image-controller settings.
+- Writer GitRepository or automation not Ready: use `kubectl describe` above,
+  check the Secret's namespace/name, token expiry and repository Contents write
+  permission. Do not print the Secret data.
+- No selected image: inspect ImageRepository events for registry/network failures
+  and ImagePolicy conditions for a range with no matching tags.
+- No rollout after a successful push: confirm the proposal was merged into
+  `git_branch`, and inspect `image-demo-config-images` and the Azure configuration.
+
+To stop proposing updates, set `spec.suspend: true` in
+[imageupdateautomation.yaml](gitops/image-automation/imageupdateautomation.yaml)
+and publish the change to the reconciled branch. Do not rely on a temporary
+kubectl patch: GitOps can restore it.
+
+To remove the lesson while keeping both existing lessons, explicitly apply:
+
+```bash
+export ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
+terraform -chdir=terraform plan -var='enabled_demos=["kustomize","helm"]'
+terraform -chdir=terraform apply -var='enabled_demos=["kustomize","helm"]'
+```
+
+Adjust the retained list to your actual lessons. Pruning removes the sample and
+its Git-owned automation resources; the optional image controllers are disabled.
+The operator-created Secret and configuration namespace may remain, so after
+removal confirm no other resources use them, delete the write Secret, and revoke
+the GitHub token. Delete the bot branch if no longer needed. For full teardown,
+use [cleanup.sh](cleanup.sh); it destroys all lessons and the shared cluster.
 
 ### Deploy A Helm Chart From Another Repository
 
@@ -547,20 +735,22 @@ kubectl config current-context
 ### Choose The Demo
 
 ```bash
-bash deploy.sh --demo setup       # Shared AKS cluster and Flux extension only
-bash deploy.sh --demo kustomize   # Shared infrastructure + basic Git/Kustomize demo
-bash deploy.sh --demo helm        # Shared infrastructure + Helm chart-in-Git demo
-bash deploy.sh --demo all         # Shared infrastructure + both demos
+bash deploy.sh --demo setup             # Shared AKS cluster and Flux extension only
+bash deploy.sh --demo kustomize         # Shared infrastructure + basic Git/Kustomize demo
+bash deploy.sh --demo helm              # Shared infrastructure + Helm chart-in-Git demo
+bash deploy.sh --demo image-automation  # Shared infrastructure + image update proposals
+bash deploy.sh --demo all               # Shared infrastructure + all three demos
 ```
 
 No argument defaults to `kustomize`, preserving the first article's command.
 You can start directly with Helm; you do not need to deploy Kustomize first.
 All modes reuse the same Terraform state and shared infrastructure.
-`setup` does not require a Git URL when neither demo exists.
+`setup` does not require a Git URL when no demo exists.
 
 Selections are **additive**: the script reads existing Flux configuration resources
 from Terraform state and keeps those demos enabled. Running Helm after Kustomize
-retains both; running `setup` later does not remove either. State-read errors stop
+retains both; adding image automation retains them too. Running `setup` later
+does not remove any enabled lesson. State-read errors stop
 deployment rather than treating an unreadable state as an empty one.
 Only selected or already-deployed demos are provisioned; setting a GitOps path
 alone does not enable a demo.

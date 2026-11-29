@@ -1,0 +1,24 @@
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageUpdateAutomation
+metadata:
+  name: podinfo
+  namespace: image-demo-config
+spec:
+  interval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: image-demo-writer
+  git:
+    checkout:
+      ref:
+        branch: "${IMAGE_CHECKOUT_BRANCH}"
+    commit:
+      author:
+        name: flux-image-bot
+        email: flux-image-bot@users.noreply.github.com
+      messageTemplate: "chore: update Podinfo image"
+    push:
+      branch: "${IMAGE_PUSH_BRANCH}"
+  update:
+    path: "${IMAGE_UPDATE_PATH}"
+    strategy: Setters

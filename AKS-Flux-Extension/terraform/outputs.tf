@@ -27,3 +27,8 @@ output "enabled_demos" {
   description = "Demo selection used by the last Terraform apply."
   value       = var.enabled_demos
 }
+
+output "image_flux_configuration_name" {
+  description = "Separate Azure Flux configuration for image automation, when enabled."
+  value       = contains(var.enabled_demos, "image-automation") ? azurerm_kubernetes_flux_configuration.image_automation[0].name : ""
+}

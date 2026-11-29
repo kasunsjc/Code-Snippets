@@ -7,6 +7,12 @@ git_repository_url = "https://github.com/YOUR-ACCOUNT/Code-Snippets.git"
 git_branch         = "main"
 gitops_path        = "./AKS-Flux-Extension/gitops/kustomize"
 
-# Select the lesson with deploy.sh --demo kustomize|helm|all|setup.
+# Select the lesson with deploy.sh --demo kustomize|helm|image-automation|all|setup.
 # Override the Helm path only if your repository layout differs:
 # gitops_helm_path = "./AKS-Flux-Extension/gitops/helm"
+
+# Image automation reuses git_repository_url and git_branch:
+# gitops_image_path     = "./AKS-Flux-Extension/gitops/image-automation"
+# image_push_branch     = "feature/flux-image-updates"
+# image_git_secret_name = "image-demo-git-auth"
+# Create the write credential Secret in Kubernetes, not in Terraform variables.

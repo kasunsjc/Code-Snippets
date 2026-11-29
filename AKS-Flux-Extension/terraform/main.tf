@@ -56,4 +56,8 @@ resource "azurerm_kubernetes_cluster_extension" "flux" {
   extension_type    = "microsoft.flux"
   release_train     = "Stable"
   release_namespace = "flux-system"
+  configuration_settings = {
+    "image-reflector-controller.enabled"  = tostring(contains(var.enabled_demos, "image-automation"))
+    "image-automation-controller.enabled" = tostring(contains(var.enabled_demos, "image-automation"))
+  }
 }

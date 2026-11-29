@@ -14,7 +14,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      printf 'Usage: bash deploy.sh [--demo setup|kustomize|helm|all] [terraform apply options]\n'
+      printf 'Usage: bash deploy.sh [--demo setup|kustomize|helm|image-automation|all] [terraform apply options]\n'
       printf 'Default: kustomize. Existing demos are retained when adding another demo.\n'
       exit 0
       ;;
@@ -25,8 +25,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 case "$DEMO" in
-  setup|kustomize|helm|all) ;;
-  *) printf 'Invalid demo: %s. Choose setup, kustomize, helm, or all.\n' "$DEMO" >&2; exit 1 ;;
+  setup|kustomize|helm|image-automation|all) ;;
+  *) printf 'Invalid demo: %s. Choose setup, kustomize, helm, image-automation, or all.\n' "$DEMO" >&2; exit 1 ;;
 esac
 
 for tool in az terraform kubectl jq; do
@@ -51,8 +51,9 @@ ENABLED_DEMOS="$(terraform -chdir="$TF_DIR" show -json | jq -cn --arg demo "$DEM
       select(.type == "azurerm_kubernetes_flux_configuration") |
       if .name == "this" then "kustomize"
       elif .name == "kubeplay" then "helm"
+      elif .name == "image_automation" then "image-automation"
       else empty end),
-    (if $demo == "all" then "kustomize", "helm"
+    (if $demo == "all" then "kustomize", "helm", "image-automation"
      elif $demo == "setup" then empty
      else $demo end)
   ] | unique
@@ -80,6 +81,18 @@ HELM_FLUX_CONFIGURATION="$(terraform -chdir="$TF_DIR" output -raw helm_flux_conf
 if [[ -n "$HELM_FLUX_CONFIGURATION" ]]; then
   kubectl get gitrepositories.source.toolkit.fluxcd.io,kustomizations.kustomize.toolkit.fluxcd.io \
     --namespace helm-demo-config
+fi
+IMAGE_FLUX_CONFIGURATION="$(terraform -chdir="$TF_DIR" output -raw image_flux_configuration_name)"
+if [[ -n "$IMAGE_FLUX_CONFIGURATION" ]]; then
+  kubectl wait --for=create deployment/image-reflector-controller --namespace flux-system --timeout=300s
+  kubectl wait --for=create deployment/image-automation-controller --namespace flux-system --timeout=300s
+  kubectl rollout status deployment/image-reflector-controller --namespace flux-system --timeout=300s
+  kubectl rollout status deployment/image-automation-controller --namespace flux-system --timeout=300s
+  kubectl get gitrepositories.source.toolkit.fluxcd.io,kustomizations.kustomize.toolkit.fluxcd.io,\
+imagerepositories.image.toolkit.fluxcd.io,imagepolicies.image.toolkit.fluxcd.io,\
+imageupdateautomations.image.toolkit.fluxcd.io --namespace image-demo-config
+  printf 'Image automation requires the Git write Secret configured by image_git_secret_name.\n'
+  printf 'See README.md for credential setup and the review/merge walkthrough.\n'
 fi
 printf '\nActive kubectl context: '
 kubectl config current-context

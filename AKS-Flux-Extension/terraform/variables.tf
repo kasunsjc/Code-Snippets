@@ -50,13 +50,47 @@ variable "node_count" {
 }
 
 variable "enabled_demos" {
-  description = "Demos to manage: kustomize and/or helm. An empty set provisions only the shared cluster and extension."
+  description = "Demos to manage: kustomize, helm, and/or image-automation. An empty set provisions only the shared cluster and extension."
   type        = set(string)
   default     = ["kustomize"]
 
   validation {
-    condition     = alltrue([for demo in var.enabled_demos : contains(["kustomize", "helm"], demo)])
-    error_message = "enabled_demos may contain only kustomize and helm."
+    condition     = alltrue([for demo in var.enabled_demos : contains(["kustomize", "helm", "image-automation"], demo)])
+    error_message = "enabled_demos may contain only kustomize, helm, and image-automation."
+  }
+
+}
+
+variable "gitops_image_path" {
+  description = "Repository-relative image automation lesson directory, also limiting where the bot updates manifests."
+  type        = string
+  default     = "./AKS-Flux-Extension/gitops/image-automation"
+
+  validation {
+    condition     = can(regex("^(\\./)?[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$", var.gitops_image_path))
+    error_message = "Use a non-root repository-relative directory without traversal or trailing slashes."
+  }
+}
+
+variable "image_push_branch" {
+  description = "Dedicated bot-owned branch for image update commits; review and merge into git_branch."
+  type        = string
+  default     = "feature/flux-image-updates"
+
+  validation {
+    condition     = can(regex("^feature/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$", var.image_push_branch))
+    error_message = "Use a dedicated feature/<name> branch with letters, numbers, underscores or hyphens."
+  }
+}
+
+variable "image_git_secret_name" {
+  description = "Existing Kubernetes HTTPS Git write Secret in image-demo-config; never provide its credentials to Terraform."
+  type        = string
+  default     = "image-demo-git-auth"
+
+  validation {
+    condition     = length(var.image_git_secret_name) <= 63 && can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", var.image_git_secret_name))
+    error_message = "Use a Kubernetes Secret name of 1-63 lowercase letters, digits or hyphens."
   }
 }
 

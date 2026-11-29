@@ -32,6 +32,9 @@ terraform() {
         helm_flux_configuration_name)
           if [[ "$EXPECTED" == *helm* ]]; then printf 'helm-demo-config\n'; fi
           ;;
+        image_flux_configuration_name)
+          if [[ "$EXPECTED" == *image-automation* ]]; then printf 'image-demo-config\n'; fi
+          ;;
         *) return 1 ;;
       esac
       ;;
@@ -64,16 +67,28 @@ run_case() {
     printf 'Unexpected Helm inspection for %s\n' "$demo" >&2
     exit 1
   fi
+  if [[ "$EXPECTED" == *image-automation* ]]; then
+    grep -Fq -- '--namespace image-demo-config' "$TEST_DIR/commands"
+    grep -Fq 'rollout status deployment/image-reflector-controller' "$TEST_DIR/commands"
+    grep -Fq 'rollout status deployment/image-automation-controller' "$TEST_DIR/commands"
+  elif grep -Eq 'image-demo-config|rollout status deployment/image-' "$TEST_DIR/commands"; then
+    printf 'Unexpected image automation inspection for %s\n' "$demo" >&2
+    exit 1
+  fi
   printf 'PASS: --demo %s enables %s\n' "$demo" "$EXPECTED"
 }
 
 run_case setup '[]' '[]'
 run_case kustomize '[]' '["kustomize"]'
 run_case helm '[]' '["helm"]'
-run_case all '[]' '["helm","kustomize"]'
+run_case image-automation '[]' '["image-automation"]'
+run_case all '[]' '["helm","image-automation","kustomize"]'
 run_case helm '[{"type":"azurerm_kubernetes_flux_configuration","name":"this"}]' '["helm","kustomize"]'
 run_case kustomize '[{"type":"azurerm_kubernetes_flux_configuration","name":"kubeplay","index":0}]' '["helm","kustomize"]'
 run_case setup '[{"type":"azurerm_kubernetes_flux_configuration","name":"kubeplay","index":0}]' '["helm"]'
+run_case image-automation '[{"type":"azurerm_kubernetes_flux_configuration","name":"this"},{"type":"azurerm_kubernetes_flux_configuration","name":"kubeplay","index":0}]' '["helm","image-automation","kustomize"]'
+run_case helm '[{"type":"azurerm_kubernetes_flux_configuration","name":"image_automation","index":0}]' '["helm","image-automation"]'
+run_case setup '[{"type":"azurerm_kubernetes_flux_configuration","name":"image_automation","index":0}]' '["image-automation"]'
 
 export MOCK_STATE='{}' EXPECTED='["kustomize"]'
 : > "$TEST_DIR/commands"

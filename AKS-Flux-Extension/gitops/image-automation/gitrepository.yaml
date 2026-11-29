@@ -1,0 +1,13 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: image-demo-writer
+  namespace: image-demo-config
+spec:
+  interval: 1m
+  timeout: 120s
+  url: "${IMAGE_GIT_URL}"
+  ref:
+    branch: "${IMAGE_CHECKOUT_BRANCH}"
+  secretRef:
+    name: "${IMAGE_GIT_SECRET}"
