@@ -259,8 +259,8 @@ AKS-Flux-Extension/
     image-automation/
       kustomization.yaml
       namespace.yaml
-      deployment.yaml
-      service.yaml
+      apps/
+        kustomization.yaml
       gitrepository.yaml
       imagepolicy.yaml
       imageupdateautomation.yaml
@@ -419,6 +419,12 @@ curl --fail --silent --show-error --user-agent 'Mozilla/5.0' http://localhost:98
 
 ### Automate Image Updates
 
+This lesson runs [KubePlay](https://github.com/kasunsjc/k8s-demo-sample-app) with
+its four public Docker Hub images: `kasunsjc/kubeplay-inspector-api`,
+`kasunsjc/kubeplay-notes-api`, `kasunsjc/kubeplay-worker`, and
+`kasunsjc/kubeplay-ui-gateway`. Redis is included as the application's datastore,
+but its image is not automated.
+
 This lesson reuses the existing Terraform state, resource group, AKS cluster and
 `microsoft.flux` extension. The deploy script adds to existing selections, so
 running it after Kustomize or Helm retains those lessons. `--demo all` includes
@@ -483,7 +489,7 @@ Do not install a second Flux instance.
 
    ```bash
    bash deploy.sh --demo image-automation \
-     -var='image_push_branch=feature/podinfo-updates'
+     -var='image_push_branch=feature/kubeplay-updates'
    ```
 
    Persist overrides in the ignored variables file for subsequent deploys.
@@ -498,32 +504,50 @@ branch without credentials. A **separate**, Git-owned
 [GitRepository](gitops/image-automation/gitrepository.yaml), `image-demo-writer`,
 uses the write Secret; do not patch the Azure-managed source.
 
-1. [ImageRepository](gitops/image-automation/imagepolicy.yaml) scans public
-   `ghcr.io/stefanprodan/podinfo` every minute. No ACR or registry credentials are
-   provisioned for this focused demo.
-2. The `podinfo` ImagePolicy selects the highest stable tag matching
-   `>=6.7.1 <6.8.0`. The Deployment starts at `6.7.0`, so existing registry tags
-   can demonstrate an update without building or publishing your own image.
+The local [apps/kustomization.yaml](gitops/image-automation/apps/kustomization.yaml)
+references the application's upstream Kustomize base at a pinned Git commit.
+It keeps the existing probes, service wiring, ConfigMaps, demo Secrets, worker
+CronJob, Redis StatefulSet and NetworkPolicies. Local overrides isolate the app
+in `flux-image-demo`, use the AKS `managed-csi` storage class, and remove the
+upstream namespace and Ingress. The parent still creates the restricted
+`flux-image-demo` namespace. No ingress controller or public endpoint is needed.
+Flux needs outbound GitHub access to fetch this remote base during builds; keep
+remote-base fetching enabled in the Kustomize controller.
+
+1. Four [ImageRepository objects](gitops/image-automation/imagepolicy.yaml) scan
+   the public Docker Hub repositories every minute. No ACR is provisioned.
+   Anonymous registry access is sufficient for this demo; Docker Hub pull and
+   API rate limits still apply.
+2. Each ImagePolicy selects the highest stable tag matching `>=0.1.2 <0.2.0`.
+   All four local `newTag` overrides start at `0.1.1`, so the published `0.1.2`
+   images can demonstrate an update without building or publishing new images.
+   `latest`, short aliases such as `0.1`, and `sha-*` tags are not selected.
 3. [ImageUpdateAutomation](gitops/image-automation/imageupdateautomation.yaml)
-   checks out `git_branch`, updates only fields with the
-   `{"$imagepolicy": "image-demo-config:podinfo"}` marker, and commits to
-   `image_push_branch` every minute when an update is needed.
+   checks out `git_branch` and updates the four marked `newTag` fields in the
+   local app Kustomization. For example,
+   `{"$imagepolicy": "image-demo-config:notes-api:tag"}` updates only the Notes API
+   tag, not its repository name. It commits to `image_push_branch` every minute
+   when updates are needed; the pinned upstream app repository is never modified.
 4. Review and merge the bot's change. Flux then reads the merged commit and
-   reconciles the Deployment in `flux-image-demo`. The image controller never
-   changes running pods directly, and the other demos' images are not marked
-   or managed by this lesson.
+   reconciles the four Deployments and the worker CronJob in `flux-image-demo`.
+   Kustomize's worker image override applies to both the Deployment and CronJob.
+   Each service can select its own tag; review compatibility across services
+   before merging. The image controller never changes running pods directly,
+   and the other demos' images are not managed by this lesson.
 
 Wait for resources to be created before checking their Ready conditions:
 
 ```bash
-kubectl wait --for=create imagepolicy/podinfo -n image-demo-config --timeout=600s
-kubectl wait --for=condition=Ready imagerepository/podinfo -n image-demo-config --timeout=300s
-kubectl wait --for=condition=Ready imagepolicy/podinfo -n image-demo-config --timeout=300s
-kubectl wait --for=create imageupdateautomation/podinfo -n image-demo-config --timeout=600s
+for name in inspector-api notes-api worker ui-gateway; do
+  kubectl wait --for=create imagepolicy/"$name" -n image-demo-config --timeout=600s
+  kubectl wait --for=condition=Ready imagerepository/"$name" -n image-demo-config --timeout=300s
+  kubectl wait --for=condition=Ready imagepolicy/"$name" -n image-demo-config --timeout=300s
+done
+kubectl wait --for=create imageupdateautomation/kubeplay -n image-demo-config --timeout=600s
 kubectl wait --for=condition=Ready gitrepository/image-demo-writer -n image-demo-config --timeout=300s
-kubectl wait --for=condition=Ready imageupdateautomation/podinfo -n image-demo-config --timeout=300s
-kubectl describe imagepolicy podinfo -n image-demo-config
-kubectl describe imageupdateautomation podinfo -n image-demo-config
+kubectl wait --for=condition=Ready imageupdateautomation/kubeplay -n image-demo-config --timeout=300s
+kubectl get imagepolicies -n image-demo-config
+kubectl describe imageupdateautomation kubeplay -n image-demo-config
 ```
 
 Confirm `status.lastPushCommit` is populated and inspect the commit on your bot
@@ -532,25 +556,29 @@ a PR yourself, replacing the repository, base and head if overridden:
 
 ```bash
 gh pr create --repo YOUR-ACCOUNT/Code-Snippets --base main \
-  --head feature/flux-image-updates --title "Update Podinfo image" \
-  --body "Image update proposed by Flux; review the selected version before merging."
+  --head feature/flux-image-updates --title "Update KubePlay images" \
+  --body "Image updates proposed by Flux; review the selected versions before merging."
 ```
 
 After reviewing and merging, wait for the image in Kubernetes to match the Git
 commit. The source and Kustomization each poll every minute:
 
 ```bash
-kubectl get deployment podinfo -n flux-image-demo \
-  -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
-kubectl rollout status deployment/podinfo -n flux-image-demo --timeout=300s
-kubectl port-forward -n flux-image-demo service/podinfo 9899:9898
+kubectl get deployments -n flux-image-demo \
+  -o 'custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image'
+for name in inspector-api notes-api worker ui-gateway; do
+  kubectl rollout status deployment/"$name" -n flux-image-demo --timeout=300s
+done
+kubectl port-forward -n flux-image-demo service/ui-gateway 9899:80
 ```
 
 Open <http://localhost:9899>. A rollout status before the new Git revision is
 reconciled can report success for the old image; check the image value first.
 To repeat the lesson, widen the policy to another minor range and publish that
 change on the reconciled branch. Resetting only the Deployment in Kubernetes
-will be corrected by GitOps and does not demonstrate a new image commit.
+will be corrected by GitOps and does not demonstrate a new image commit. Redis
+uses a persistent 1Gi volume; application demo credentials are not production
+secrets. Do not store real data in this lesson.
 
 #### Troubleshooting And Removing Only This Lesson
 
@@ -579,6 +607,10 @@ terraform -chdir=terraform apply -var='enabled_demos=["kustomize","helm"]'
 
 Adjust the retained list to your actual lessons. Pruning removes the sample and
 its Git-owned automation resources; the optional image controllers are disabled.
+Removing the application namespace also removes its Redis PVC. Confirm the
+backing PV/disk is deleted according to its reclaim policy; retained storage
+can otherwise continue to incur charges. The Helm lesson's separate Redis volume
+is unaffected.
 The operator-created Secret and configuration namespace may remain, so after
 removal confirm no other resources use them, delete the write Secret, and revoke
 the GitHub token. Delete the bot branch if no longer needed. For full teardown,
@@ -922,14 +954,20 @@ cleanup. The group checks only cover the demo's two known resource groups.
 terraform -chdir=terraform fmt -check
 terraform -chdir=terraform init -backend=false -input=false
 terraform -chdir=terraform validate
-shellcheck -S warning -e SC2034,SC2046,SC2207 deploy.sh cleanup.sh test-deploy.sh
+shellcheck -S warning -e SC2034,SC2046,SC2207 deploy.sh cleanup.sh test-deploy.sh test-image-automation.sh
 bash test-deploy.sh
+bash test-image-automation.sh
 # Mock-provider plan tests require Terraform >= 1.7; no Azure access is used.
 terraform -chdir=terraform test
 yamllint -d '{extends: relaxed, rules: {line-length: {max: 200}}}' gitops
 kubectl kustomize gitops/kustomize
 kubectl kustomize gitops/helm
+kubectl kustomize gitops/image-automation
 ```
+
+The image-automation build and its regression test fetch the pinned public
+KubePlay base from GitHub. They require Git and outbound GitHub access, but do not
+contact Azure or the Kubernetes API.
 
 Validate your external application manifests in their own repository before
 publishing, using its existing lint, Kustomize, or Helm checks.
@@ -942,3 +980,4 @@ publishing, using its existing lint, Kustomize, or Helm checks.
 - [Terraform Flux configuration](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/kubernetes_flux_configuration)
 - [Terraform cluster extension](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/kubernetes_cluster_extension)
 - [Podinfo](https://github.com/stefanprodan/podinfo)
+- [KubePlay demo application](https://github.com/kasunsjc/k8s-demo-sample-app)

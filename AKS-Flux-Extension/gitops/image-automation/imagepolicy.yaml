@@ -1,20 +1,83 @@
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: podinfo
+  name: inspector-api
   namespace: image-demo-config
 spec:
-  image: ghcr.io/stefanprodan/podinfo
+  image: docker.io/kasunsjc/kubeplay-inspector-api
   interval: 1m
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
 metadata:
-  name: podinfo
+  name: inspector-api
   namespace: image-demo-config
 spec:
   imageRepositoryRef:
-    name: podinfo
+    name: inspector-api
   policy:
     semver:
-      range: ">=6.7.1 <6.8.0"
+      range: ">=0.1.2 <0.2.0"
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: notes-api
+  namespace: image-demo-config
+spec:
+  image: docker.io/kasunsjc/kubeplay-notes-api
+  interval: 1m
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: notes-api
+  namespace: image-demo-config
+spec:
+  imageRepositoryRef:
+    name: notes-api
+  policy:
+    semver:
+      range: ">=0.1.2 <0.2.0"
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: worker
+  namespace: image-demo-config
+spec:
+  image: docker.io/kasunsjc/kubeplay-worker
+  interval: 1m
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: worker
+  namespace: image-demo-config
+spec:
+  imageRepositoryRef:
+    name: worker
+  policy:
+    semver:
+      range: ">=0.1.2 <0.2.0"
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: ui-gateway
+  namespace: image-demo-config
+spec:
+  image: docker.io/kasunsjc/kubeplay-ui-gateway
+  interval: 1m
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: ui-gateway
+  namespace: image-demo-config
+spec:
+  imageRepositoryRef:
+    name: ui-gateway
+  policy:
+    semver:
+      range: ">=0.1.2 <0.2.0"

@@ -1,0 +1,45 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flux-image-demo
+resources:
+  - https://github.com/kasunsjc/k8s-demo-sample-app//deploy/kustomize/base?ref=2a016b705539b99d507c46603b582387b2ccc3f7
+images:
+  - name: kubeplay/inspector-api
+    newName: docker.io/kasunsjc/kubeplay-inspector-api
+    newTag: "0.1.1" # {"$imagepolicy": "image-demo-config:inspector-api:tag"}
+  - name: kubeplay/notes-api
+    newName: docker.io/kasunsjc/kubeplay-notes-api
+    newTag: "0.1.1" # {"$imagepolicy": "image-demo-config:notes-api:tag"}
+  - name: kubeplay/worker
+    newName: docker.io/kasunsjc/kubeplay-worker
+    newTag: "0.1.1" # {"$imagepolicy": "image-demo-config:worker:tag"}
+  - name: kubeplay/ui-gateway
+    newName: docker.io/kasunsjc/kubeplay-ui-gateway
+    newTag: "0.1.1" # {"$imagepolicy": "image-demo-config:ui-gateway:tag"}
+patches:
+  # The parent owns the namespace; access the UI with port-forward instead of ingress.
+  - target:
+      kind: Namespace
+      name: kubeplay
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: kubeplay
+  - target:
+      kind: Ingress
+      name: kubeplay
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: kubeplay
+  - target:
+      kind: StatefulSet
+      name: redis
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: managed-csi

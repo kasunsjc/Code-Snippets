@@ -1,7 +1,7 @@
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageUpdateAutomation
 metadata:
-  name: podinfo
+  name: kubeplay
   namespace: image-demo-config
 spec:
   interval: 1m
@@ -16,7 +16,7 @@ spec:
       author:
         name: flux-image-bot
         email: flux-image-bot@users.noreply.github.com
-      messageTemplate: "chore: update Podinfo image"
+      messageTemplate: "chore: update KubePlay images"
     push:
       branch: "${IMAGE_PUSH_BRANCH}"
   update:
