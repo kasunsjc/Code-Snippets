@@ -1,0 +1,183 @@
+# Sample workloads for the Hubble troubleshooting demo.
+#   frontend        -> calls backend (HTTP), external FQDNs and a misspelled service
+#   untrusted-client-> calls backend; should always be blocked once policies apply
+#   backend         -> go-httpbin, Service port 80 -> container port 8080
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hubble-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: hubble-demo
+  labels:
+    app: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: httpbin
+          image: ghcr.io/mccutchen/go-httpbin:2.26.0
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /status/200
+              port: 8080
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: hubble-demo
+  labels:
+    app: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traffic-scripts
+  namespace: hubble-demo
+data:
+  frontend.sh: |
+    #!/bin/sh
+    call() {
+      code=$(curl -s -o /dev/null -m 3 -w "%{http_code}" "$1") || code="FAILED"
+      echo "$(date -u +%H:%M:%S) $1 -> $code"
+    }
+    while true; do
+      call http://backend/get
+      call http://backend/status/200
+      call http://backend/headers
+      call https://api.github.com/zen
+      call https://www.microsoft.com
+      call http://backend-typo/get
+      sleep 5
+    done
+  untrusted.sh: |
+    #!/bin/sh
+    while true; do
+      code=$(curl -s -o /dev/null -m 3 -w "%{http_code}" http://backend/get) || code="FAILED"
+      echo "$(date -u +%H:%M:%S) http://backend/get -> $code"
+      sleep 5
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: hubble-demo
+  labels:
+    app: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+      containers:
+        - name: traffic
+          image: curlimages/curl:8.11.1
+          command: ["/bin/sh", "/scripts/frontend.sh"]
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: scripts
+          configMap:
+            name: traffic-scripts
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: untrusted-client
+  namespace: hubble-demo
+  labels:
+    app: untrusted-client
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: untrusted-client
+  template:
+    metadata:
+      labels:
+        app: untrusted-client
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+      containers:
+        - name: traffic
+          image: curlimages/curl:8.11.1
+          command: ["/bin/sh", "/scripts/untrusted.sh"]
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: scripts
+          configMap:
+            name: traffic-scripts
