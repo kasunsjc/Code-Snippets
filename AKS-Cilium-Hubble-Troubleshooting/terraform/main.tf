@@ -62,8 +62,9 @@ resource "azurerm_kubernetes_cluster" "this" {
 
 # azurerm has no attribute for advancedNetworkPolicies yet; L7 is needed for
 # Hubble DNS (FQDN policy) and HTTP (L7 policy) visibility.
+# Older API versions (e.g. 2025-04-01) silently drop advancedNetworkPolicies.
 resource "azapi_update_resource" "acns_l7_policy_mode" {
-  type        = "Microsoft.ContainerService/managedClusters@2025-04-01"
+  type        = "Microsoft.ContainerService/managedClusters@2025-10-01"
   resource_id = azurerm_kubernetes_cluster.this.id
 
   body = {
