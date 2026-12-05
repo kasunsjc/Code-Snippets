@@ -1,0 +1,26 @@
+# Scenario 3: replace the L4 backend-ingress policy with an L7 HTTP policy.
+# Only GET /get and GET /status/* are allowed; GET /headers is denied by the
+# Envoy proxy with HTTP 403, visible in Hubble as an http-response flow.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backend-ingress
+  namespace: hubble-demo
+spec:
+  endpointSelector:
+    matchLabels:
+      app: backend
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: frontend
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: "/get"
+              - method: GET
+                path: "/status/.*"

@@ -5,7 +5,7 @@ Welcome to the **Code Snippets Repository**! This repository contains sample cod
 <!-- AUTO-GENERATED CONTENT BELOW - DO NOT EDIT MANUALLY -->
 <!-- Last updated by GitHub Actions -->
 
-> **27 examples** | Kubernetes: 20 | Docker: 4 | Azure: 1 | *Last Updated: November 2026*
+> **27 examples** | Kubernetes: 20 | Docker: 4 | Azure: 1 | *Last Updated: December 2026*
 
 ## 📝 Related Blog Posts
 
@@ -65,33 +65,33 @@ articles linked below.
 ### Kubernetes
 
 - **[AKS-ACNS-Cilium-Terraform](./AKS-ACNS-Cilium-Terraform/)** — Deep network traffic visibility and security on Azure Kubernetes Service using **Advanced Container Networking Services** with **Azure CNI Powered by Cilium**, provisioned entirely with **Terraform**.
-  - 📄 README: Yes | 📁 Files: 22
+  - 📄 README: Yes | 📁 Files: 20
 - **[AKS-AppGW-Containers](./AKS-AppGW-Containers/)** — Deploy an AKS cluster using **Application Gateway for Containers** — the next generation of Azure Application Gateway designed for Kubernetes workloads. This demo uses the **Gateway API** (the successor to Ingress) with the ALB Controller AKS add-on.
-  - 📄 README: Yes | 📁 Files: 23
+  - 📄 README: Yes | 📁 Files: 22
 - **[AKS-ArgoCD-Extension](./AKS-ArgoCD-Extension/)** — End-to-end Terraform automation that deploys [Argo CD](https://argo-cd.readthedocs.io/) on Azure Kubernetes Service (AKS) using the **`Microsoft.ArgoCD` cluster extension**, with Microsoft Entra ID single sign-on, group-based RBAC, TLS from Azure Key Vault, and automatic DNS via the App Routing add-on — all in a single `./deploy.sh` invocation.
-  - 📄 README: Yes | 📁 Files: 26
+  - 📄 README: Yes | 📁 Files: 25
 - **[AKS-Control-Plane-Metrics](./AKS-Control-Plane-Metrics/)** — Enable AKS control plane metrics (API server, etcd, scheduler) and visualize them in Azure Managed Grafana.
-  - 📄 README: Yes | 📁 Files: 11
+  - 📄 README: Yes | 📁 Files: 10
 - **[AKS-Desktop](./AKS-Desktop/)** — This demo shows how **AKS Desktop** works and how to use **Azure Managed Projects** to deploy and manage applications. We use an **AKS Automatic** cluster because Managed Projects only work with AKS Automatic.
   - 📄 README: Yes | 📁 Files: 8
 - **[AKS-Fleet-Manager-Demo](./AKS-Fleet-Manager-Demo/)** — A comprehensive demonstration of Azure Kubernetes Service (AKS) Fleet Manager capabilities, showcasing multi-cluster orchestration, resource propagation, and centralized management.
-  - 📄 README: Yes | 📁 Files: 22
+  - 📄 README: Yes | 📁 Files: 21
 - **[AKS-Flux-Extension](./AKS-Flux-Extension/)** — Configure AKS with the managed Flux extension and demonstrate GitOps reconciliation with Terraform.
-  - 📄 README: Yes | 📁 Files: 28
+  - 📄 README: Yes | 📁 Files: 26
 - **[AKS-Harbor-Registry-Demo](./AKS-Harbor-Registry-Demo/)** — A basic Harbor container registry install on AKS via Helm, with Terraform provisioning
-  - 📄 README: Yes | 📁 Files: 19
+  - 📄 README: Yes | 📁 Files: 18
 - **[AKS-Istio-Gateway-API](./AKS-Istio-Gateway-API/)** — > **Blog Reference:** [Announcing Gateway API support for App Routing (preview) — AKS Blog, March 2026](https://blog.aks.azure.com/2026/03/18/app-routing-gateway-api)
   - 📄 README: Yes | 📁 Files: 10
 - **[AKS-Istio-Service-Mesh-Demo](./AKS-Istio-Service-Mesh-Demo/)** — A hands-on deep dive into the **Istio-based service mesh add-on for Azure Kubernetes Service (AKS)**: what it actually installs, mutual TLS, traffic management (canary/weighted routing, header-based routing, fault injection), zero-trust authorization policies, ingress, observability, and — critically — where the managed add-on's guardrails stop and when you should reach for a self-managed, open-source Istio install instead.
-  - 📄 README: Yes | 📁 Files: 23
+  - 📄 README: Yes | 📁 Files: 21
 - **[AKS-K6-Load-Testing](./AKS-K6-Load-Testing/)** — Load test httpbin through Traefik HTTPS ingress on AKS with Azure DNS, managed Prometheus, and Grafana.
-  - 📄 README: Yes | 📁 Files: 22
+  - 📄 README: Yes | 📁 Files: 21
 - **[AKS-KEDA-Demo](./AKS-KEDA-Demo/)** — A hands-on demo showing how **KEDA (Kubernetes Event-Driven Autoscaling)** works on
-  - 📄 README: Yes | 📁 Files: 88
+  - 📄 README: Yes | 📁 Files: 72
 - **[AKS-Monitoring](./AKS-Monitoring/)** — This guide provides an overview of how to monitor Azure Kubernetes Service (AKS) using Azure Monitor, integrate with Azure Managed Grafana, and set up Azure Alerts with Azure Monitor recording and alert rules.
   - 📄 README: Yes | 📁 Files: 3
 - **[AKS-Nginx-Add-on](./AKS-Nginx-Add-on/)** — Deploy the NGINX Ingress Controller as a native AKS add-on with SSL/TLS termination support.
-  - 📄 README: Yes | 📁 Files: 10
+  - 📄 README: Yes | 📁 Files: 8
 - **[AKS-Node-Autoprovision](./AKS-Node-Autoprovision/)** — Automatically provision AKS nodes based on workload requirements without managing node pools manually.
   - 📄 README: Yes | 📁 Files: 4
 - **[AKS-NodeRG-Lockdown](./AKS-NodeRG-Lockdown/)** — Enhance AKS security by restricting access to node resource group resources.
@@ -99,22 +99,22 @@ articles linked below.
 - **[AKS-OPA-Policy-Demo](./AKS-OPA-Policy-Demo/)** — This demo provisions an AKS cluster with the **Azure Policy Add-on** enabled and
   - 📄 README: Yes | 📁 Files: 73
 - **[Agentic-CLI-AKS](./Agentic-CLI-AKS/)** — > ⚠️ **Preview Feature** - This is an experimental Azure CLI extension currently in preview. Not recommended for production environments.
-  - 📄 README: Yes | 📁 Files: 26
+  - 📄 README: Yes | 📁 Files: 25
 - **[BYO-CNI-AKS](./BYO-CNI-AKS/)** — Deploy an AKS cluster using **Bring Your Own CNI (BYO CNI)** and install **Cilium** as the Container Network Interface. This demo includes Bicep infrastructure-as-code, automated deployment scripts, and sample applications with Cilium network policies.
-  - 📄 README: Yes | 📁 Files: 23
+  - 📄 README: Yes | 📁 Files: 22
 - **[Custom-AKS-Copilot-Agent](./Custom-AKS-Copilot-Agent/)** — A custom GitHub Copilot agent specialized in Azure Kubernetes Service (AKS) and Kubernetes troubleshooting. This agent acts as an expert SRE to help you diagnose, troubleshoot, and resolve incidents quickly.
   - 📄 README: Yes | 📁 Files: 5
 
 ### Docker
 
 - **[Docker-Hardened-Images](./Docker-Hardened-Images/)** — Welcome to this comprehensive demo on **Docker Hardened Images**! This repository demonstrates Docker's official hardened image solution and best practices for creating secure, production-ready container images.
-  - 📄 README: Yes | 📁 Files: 16
+  - 📄 README: Yes | 📁 Files: 15
 - **[Docker-Offload](./Docker-Offload/)** — > **Demonstrating Docker's new cloud execution feature for building and running containers**
   - 📄 README: Yes | 📁 Files: 9
 - **[Docker-Sandboxes-Demo](./Docker-Sandboxes-Demo/)** — > **Experimental Feature** - Requires Docker Desktop 4.50 or later
   - 📄 README: Yes | 📁 Files: 10
 - **[Docker-Scout](./Docker-Scout/)** — Detect and remediate vulnerabilities in your container images with Docker Scout.
-  - 📄 README: Yes | 📁 Files: 30
+  - 📄 README: Yes | 📁 Files: 29
 
 ### Azure
 
@@ -126,7 +126,7 @@ articles linked below.
 - **[Azure-Copilot-AKS-Troubleshooting](./Azure-Copilot-AKS-Troubleshooting/)** — This demo shows how to use **Microsoft Copilot in Azure** (Azure Portal Copilot) to troubleshoot common issues in Azure Kubernetes Service (AKS) clusters. Instead of manually running `kubectl` commands and digging through logs, you can ask Copilot natural language questions directly in the Azure Portal and get actionable insights.
   - 📄 README: Yes | 📁 Files: 16
 - **[Falco-AKS-Sentinel](./Falco-AKS-Sentinel/)** — This repository contains the complete Infrastructure as Code (IaC) and configuration for demonstrating Falco runtime security on Azure Kubernetes Service (AKS) with Azure Sentinel integration.
-  - 📄 README: Yes | 📁 Files: 18
+  - 📄 README: Yes | 📁 Files: 17
 
 ---
 
