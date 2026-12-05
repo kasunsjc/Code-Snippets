@@ -69,6 +69,15 @@ AKS-Cilium-Hubble-Troubleshooting/
 - kubectl
 - Hubble CLI
 
+AzureRM 4 requires an explicit subscription ID. After `az login`, select the
+subscription to use and export its ID in every shell where you run `deploy.sh`
+or `cleanup.sh`:
+
+```bash
+az account set --subscription "<subscription-id-or-name>"
+export ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
+```
+
 Install the Hubble CLI (macOS):
 
 ```bash
