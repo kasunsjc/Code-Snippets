@@ -32,6 +32,9 @@ override.tf.json
 terraform.rc
 .terraform.lock.hcl
 terraform.tfvars
+# Catch misnamed variants like "terraform.tfvars " (trailing space) but keep examples
+terraform.tfvars?*
+!*.tfvars.example
 *.auto.tfvars
 **/crash.log
 
