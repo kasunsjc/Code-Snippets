@@ -1,0 +1,20 @@
+# Scenario 1 (broken): the policy author used the Service port (80) instead of
+# the container port (8080). Cilium evaluates policy after service DNAT, so
+# ALL traffic to backend is dropped with "Policy denied".
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backend-ingress
+  namespace: hubble-demo
+spec:
+  endpointSelector:
+    matchLabels:
+      app: backend
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: frontend
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
