@@ -211,11 +211,13 @@ Now find the blocked external call:
 hubble observe -n hubble-demo --from-label app=frontend --verdict DROPPED --last 20
 
 # Drops to a specific FQDN
-hubble observe -n hubble-demo --to-fqdn "www.microsoft.com" --last 20
+hubble observe --from-namespace hubble-demo --to-fqdn "www.microsoft.com" --last 20
 
 # Allowed traffic to the approved FQDN
-hubble observe -n hubble-demo --to-fqdn "api.github.com" --verdict FORWARDED --last 20
+hubble observe --from-namespace hubble-demo --to-fqdn "api.github.com" --verdict FORWARDED --last 20
 ```
+
+> **Note:** `-n/--namespace` matches source **or** destination namespace, so Hubble rejects it together with `--to-fqdn`. Use `--from-namespace` (or `--from-label`) instead.
 
 In **Hubble UI**, `api.github.com` and `www.microsoft.com` appear as `world` identities; the `www.microsoft.com` edge shows dropped flows.
 
@@ -268,7 +270,7 @@ In **Hubble UI**, select the `backend` service and open the flows table: the **L
 | DNS traffic | `hubble observe --protocol dns` |
 | HTTP traffic | `hubble observe --protocol http` |
 | HTTP errors | `hubble observe --http-status 403` (or `5+`) |
-| Traffic to an external name | `hubble observe --to-fqdn "*.github.com"` |
+| Traffic to an external name | `hubble observe --from-namespace <ns> --to-fqdn "*.github.com"` |
 | Port-specific | `hubble observe --port 8080` |
 | Machine-readable | `hubble observe -o json` |
 
