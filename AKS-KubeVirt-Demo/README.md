@@ -1,0 +1,209 @@
+# AKS KubeVirt Demo
+
+Set up a KubeVirt-ready AKS environment for learning to manage virtual machines with Kubernetes.
+
+## Overview
+
+This demo provides a reusable foundation for exploring [KubeVirt](https://kubevirt.io/).
+Terraform provisions AKS, and the setup script installs the KubeVirt operator and
+its components. **No example virtual machines or application workloads are
+deployed.** You can inspect the environment first and add your own exercises later.
+
+The demo is for learning, not production. KubeVirt is not an officially supported
+AKS add-on; see the [AKS engineering guidance](https://blog.aks.azure.com/2026/02/06/kubevirt-on-aks).
+
+## What is KubeVirt?
+
+KubeVirt adds Kubernetes APIs for virtual machines so that VMs and container
+workloads can be managed through the same Kubernetes cluster. Key concepts:
+
+| Resource or component | Purpose |
+| --- | --- |
+| `VirtualMachine` (VM) | Declares the desired configuration and lifecycle of a virtual machine. |
+| `VirtualMachineInstance` (VMI) | Represents an individual VM instance and its runtime status. |
+| `virt-operator` | Installs and manages KubeVirt components. |
+| `virt-api` and `virt-controller` | Expose the KubeVirt API and reconcile VM resources. |
+| `virt-handler` | Runs on nodes to manage VM instances and advertise virtualization devices. |
+| `virtctl` | Optional CLI for operations such as starting VMs and connecting to consoles. |
+
+VMs use KVM for hardware acceleration. Because AKS nodes are themselves Azure
+VMs, their VM size must support **nested virtualization**.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    User[You: Azure CLI, Terraform, kubectl] -->|Provision| Azure[Azure subscription]
+    User -->|Kubernetes API| AKS
+    Azure --> RG[Resource group: rg-kubevirt-lab-dev]
+    RG --> AKS[AKS cluster: aks-kubevirt-lab-dev]
+    AKS --> NRG[Node resource group: rg-kubevirt-lab-dev-nodes]
+    subgraph Nodes[Two Ubuntu D4s v5 nodes]
+        KV[KubeVirt operator, API, controller and handlers]
+        KVM[Nested virtualization / KVM devices]
+        Future[Future VM workloads: none deployed]
+    end
+    NRG --> Nodes
+    KV --> KVM
+    KV -.-> Future
+```
+
+| Layer | Configuration |
+| --- | --- |
+| AKS | Free tier, Kubernetes 1.36, managed identity, public API endpoint |
+| Nodes | Two shared system/workload Ubuntu `Standard_D4s_v5` nodes |
+| Networking | Azure CNI Overlay and standard outbound load balancer |
+| KubeVirt | Pinned to v1.10.0; operator and infrastructure components run on AKS nodes |
+| Workloads | No sample VMs, ingress controllers, or application workloads |
+
+The two nodes allow multi-node exploration, but particular exercises, including
+live migration with persistent disks, may need additional storage or networking.
+The Free tier, public API and shared node pool are deliberate demo trade-offs,
+not a production design.
+
+## Contents
+
+```text
+AKS-KubeVirt-Demo/
+├── README.md
+├── deploy.sh                 # Provision AKS and install KubeVirt
+├── install-kubevirt.sh       # Install and verify KubeVirt on the selected cluster
+├── cleanup.sh                # Destroy the environment after confirmation
+└── terraform/
+    ├── main.tf               # Resource group and AKS cluster
+    ├── variables.tf          # Azure region
+    └── outputs.tf            # Names and subscription for deployment and cleanup
+```
+
+Existing deployments retain their `*-lab-*` Azure resource names. Renaming this
+folder does **not** rename or recreate the cluster.
+
+## Prerequisites
+
+| Tool | Purpose |
+| --- | --- |
+| [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) | Authenticate and manage AKS |
+| [Terraform](https://developer.hashicorp.com/terraform/install) 1.5+ | Provision and destroy infrastructure |
+| [kubectl](https://kubernetes.io/docs/tasks/tools/) 1.35-1.37 | Manage the Kubernetes 1.36 cluster |
+| [jq](https://jqlang.org/) | Check KVM device availability |
+| [virtctl](https://kubevirt.io/user-guide/user_workloads/virtctl_client_tool/) | Optional client for later VM exercises; use a version matching KubeVirt |
+
+Sign in with `az login` and select a subscription with `az account set`. You
+need permission to create AKS and its associated resources. The Azure resource
+providers must already be registered; Terraform does not register them.
+
+The default region is Sweden Central. The subscription needs available
+`Standard_D4s_v5` capacity and at least eight available regional and DSv5-family
+vCPUs. AKS upgrades may temporarily need four additional vCPUs for a surge node.
+To choose another region, set `TF_VAR_location` and first verify that the VM size
+and Kubernetes version are available there.
+
+## Quick start
+
+Run these commands from the repository root. **Skip deployment if you already
+have the environment and local Terraform state**; continue with
+[Connect and verify](#connect-and-verify).
+
+```bash
+az login
+az account show --output table
+bash AKS-KubeVirt-Demo/deploy.sh
+```
+
+The script uses the active Azure CLI subscription and offers an interactive
+sign-in if none is active. It refuses to use existing local state belonging to a
+different subscription. It generates and applies a Terraform plan, then installs
+KubeVirt using a temporary kubeconfig. Review the configuration and estimated
+cost before running it: **the generated plan is applied without a second prompt**.
+
+Terraform state is stored in `terraform/` and can contain sensitive credentials.
+Keep the state and backup secure and do not commit them. The same state is needed
+to manage and clean up this deployment.
+
+## Connect and verify
+
+The deployment script does not change your normal kubectl context. To connect:
+
+```bash
+az aks get-credentials --resource-group rg-kubevirt-lab-dev --name aks-kubevirt-lab-dev
+kubectl config current-context
+kubectl get nodes
+```
+
+Both nodes should be `Ready`. Check KubeVirt and its components:
+
+```bash
+kubectl -n kubevirt get kubevirt
+kubectl -n kubevirt wait kubevirt kubevirt --for=condition=Available --timeout=120s
+kubectl -n kubevirt get pods -o wide
+```
+
+The KubeVirt resource should be available, with operator, API, controller and
+handler pods running. Each node should advertise a KVM device:
+
+```bash
+kubectl get nodes -o json | jq -r '.items[] | [.metadata.name, (.status.allocatable["devices.kubevirt.io/kvm"] // "not advertised")] | @tsv'
+```
+
+Kubernetes can display device quantities as `1k`; a positive value indicates an
+advertised device. The setup checks device availability but does not boot a test VM.
+Confirm there are no VM resources until you create your own:
+
+```bash
+kubectl get virtualmachines,virtualmachineinstances -A
+```
+
+## Learning path
+
+1. **Explore the APIs:** inspect `kubectl get crd | grep kubevirt.io` and compare
+   the VM and VMI concepts in the [KubeVirt user guide](https://kubevirt.io/user-guide/).
+2. **Inspect the control plane:** view the KubeVirt pods and the handler on each
+   node. Learn how the operator reconciles the KubeVirt custom resource.
+3. **Plan a first VM:** follow the upstream [virtual machine guide](https://kubevirt.io/user-guide/user_workloads/creating_vms/).
+   Creating a VM is a separate, optional exercise and is not included in setup.
+4. **Explore storage, networking and migration:** review the relevant KubeVirt
+   documentation and their prerequisites before creating resources. Additional
+   disks, services or public IPs can incur charges.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Azure login or wrong subscription | Run `az account show`; use `az login` and `az account set` if needed. |
+| SKU or quota error | Check D4s v5 availability and regional/DSv5 vCPU quota in the selected region. |
+| KubeVirt not available | Run `kubectl -n kubevirt get pods -o wide` and `kubectl -n kubevirt describe kubevirt kubevirt`. |
+| KVM not advertised | Confirm both nodes use a nested-virtualization-capable SKU and inspect `virt-handler` pods. |
+| Cannot connect with kubectl | Check the active subscription and context, then fetch credentials again. Use a compatible kubectl version. |
+| Terraform state missing | Restore the original state before modifying or destroying the cluster; do not start a new deployment against existing resource names. |
+
+## Costs and stopping
+
+As of 2026-12-07, public Linux pay-as-you-go pricing for two D4s v5 nodes in
+Sweden Central is approximately EUR 271.56 for 730 hours of compute. Disks,
+networking, taxes, surge nodes and later exercises cost extra. Prices and
+subscription discounts vary; this estimate is not a budget limit.
+
+```bash
+az aks stop --resource-group rg-kubevirt-lab-dev --name aks-kubevirt-lab-dev
+az aks start --resource-group rg-kubevirt-lab-dev --name aks-kubevirt-lab-dev
+```
+
+Stopping reduces compute charges, but retained disks, networking and other
+resources may still incur charges.
+
+## Cleanup
+
+Cleanup deletes the cluster and all its workloads and data. Select the
+subscription used for deployment, then review and confirm the destroy plan:
+
+```bash
+az account show --output table
+bash AKS-KubeVirt-Demo/cleanup.sh
+```
+
+The script requires the original local Terraform state and refuses a different
+subscription. After destroy it verifies both resource groups are gone, removes
+the default lab kubeconfig context, and then removes local state and the provider
+cache. On failure it retains the state for investigation. Custom-named contexts
+and kubeconfig cluster and user entries are not removed. The script does not
+attempt to remove resources outside the lab resource groups.

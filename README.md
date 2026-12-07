@@ -43,7 +43,7 @@ articles linked below.
 | 11 | [AKS-Istio-Gateway-API](./AKS-Istio-Gateway-API/) | > **Blog Reference:** [Announcing Gateway API support for App Routing (preview) — AKS Blog, March... | Kubernetes |
 | 12 | [AKS-K6-Load-Testing](./AKS-K6-Load-Testing/) | Load test httpbin through Traefik HTTPS ingress on AKS with Azure DNS, managed Prometheus, and Gr... | Kubernetes |
 | 13 | [AKS-KEDA-Demo](./AKS-KEDA-Demo/) | A hands-on demo showing how **KEDA (Kubernetes Event-Driven Autoscaling)** works on | Kubernetes |
-| 14 | [AKS-KubeVirt-Lab](./AKS-KubeVirt-Lab/) | Provision a KubeVirt-ready AKS environment without deploying example virtual machines. | Kubernetes |
+| 14 | [AKS-KubeVirt-Demo](./AKS-KubeVirt-Demo/) | Set up a KubeVirt-ready AKS environment for learning to manage virtual machines with Kubernetes. | Kubernetes |
 | 15 | [AKS-Monitoring](./AKS-Monitoring/) | This guide provides an overview of how to monitor Azure Kubernetes Service (AKS) using Azure Moni... | Kubernetes |
 | 16 | [AKS-Nginx-Add-on](./AKS-Nginx-Add-on/) | Deploy the NGINX Ingress Controller as a native AKS add-on with SSL/TLS termination support. | Kubernetes |
 | 17 | [AKS-Node-Autoprovision](./AKS-Node-Autoprovision/) | Automatically provision AKS nodes based on workload requirements without managing node pools manu... | Kubernetes |
@@ -89,7 +89,7 @@ articles linked below.
   - 📄 README: Yes | 📁 Files: 21
 - **[AKS-KEDA-Demo](./AKS-KEDA-Demo/)** — A hands-on demo showing how **KEDA (Kubernetes Event-Driven Autoscaling)** works on
   - 📄 README: Yes | 📁 Files: 72
-- **[AKS-KubeVirt-Lab](./AKS-KubeVirt-Lab/)** — Provision a KubeVirt-ready AKS environment without deploying example virtual machines.
+- **[AKS-KubeVirt-Demo](./AKS-KubeVirt-Demo/)** — Set up a KubeVirt-ready AKS environment for learning to manage virtual machines with Kubernetes.
   - 📄 README: Yes | 📁 Files: 7
 - **[AKS-Monitoring](./AKS-Monitoring/)** — This guide provides an overview of how to monitor Azure Kubernetes Service (AKS) using Azure Monitor, integrate with Azure Managed Grafana, and set up Azure Alerts with Azure Monitor recording and alert rules.
   - 📄 README: Yes | 📁 Files: 3
