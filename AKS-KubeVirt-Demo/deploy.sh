@@ -4,9 +4,12 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 terraform_dir="${root}/terraform"
 
-for command in az terraform kubectl jq; do
+for command in az terraform kubectl jq virtctl; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "Missing required command: $command" >&2
+    if [[ "$command" == "virtctl" ]]; then
+      echo "Install virtctl and ensure it is on PATH: https://kubevirt.io/user-guide/user_workloads/virtctl_client_tool/" >&2
+    fi
     exit 1
   fi
 done
