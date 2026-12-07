@@ -5,7 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 terraform_dir="${root}/terraform"
 node_resource_group="rg-kubevirt-lab-dev-nodes"
 
-for command in az terraform; do
+for command in az terraform kubectl jq; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "Missing required command: $command" >&2
     exit 1
@@ -29,8 +29,9 @@ if [[ "$state_subscription" != "$subscription_id" ]]; then
   exit 1
 fi
 resource_group=$(terraform -chdir="$terraform_dir" output -raw resource_group_name)
-if [[ -z "$resource_group" ]]; then
-  echo "The resource group name is missing from Terraform state; state has been retained." >&2
+cluster_name=$(terraform -chdir="$terraform_dir" output -raw cluster_name)
+if [[ -z "$resource_group" || -z "$cluster_name" ]]; then
+  echo "The resource group or cluster name is missing from Terraform state; state has been retained." >&2
   exit 1
 fi
 
@@ -51,6 +52,23 @@ for group in "$resource_group" "$node_resource_group"; do
   fi
 done
 
+kubeconfig=$(kubectl config view -o json)
+context_count=$(jq -r --arg name "$cluster_name" '[.contexts[]? | select(.name == $name)] | length' <<<"$kubeconfig")
+if [[ "$context_count" != "0" ]]; then
+  context_cluster=$(jq -r --arg name "$cluster_name" '.contexts[] | select(.name == $name) | .context.cluster // ""' <<<"$kubeconfig")
+  if [[ "$context_cluster" != "$cluster_name" ]]; then
+    echo "Context $cluster_name points to a different cluster; remove it manually if appropriate. Terraform state has been retained." >&2
+    exit 1
+  fi
+  kubectl config delete-context "$cluster_name"
+  current_context=$(kubectl config view -o jsonpath='{.current-context}')
+  if [[ "$current_context" == "$cluster_name" ]]; then
+    kubectl config unset current-context
+  fi
+else
+  echo "Kubeconfig context $cluster_name is already absent."
+fi
+
 rm -f "${terraform_dir}/terraform.tfstate" "${terraform_dir}/terraform.tfstate.backup"
 rm -rf "${terraform_dir}/.terraform"
-echo "Cleanup complete. Azure resource groups, local Terraform state, and provider cache were removed."
+echo "Cleanup complete. The lab context, Azure resource groups, local Terraform state, and provider cache were removed."

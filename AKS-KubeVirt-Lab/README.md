@@ -58,4 +58,4 @@ az account show --output table
 bash AKS-KubeVirt-Lab/cleanup.sh
 ```
 
-The script requires the original local Terraform state and refuses to run against a different subscription. After a successful destroy, it verifies that both resource groups are gone before removing the local state and provider cache. If destroy or verification fails, it retains the state for investigation and retry. It does not remove kubeconfig entries or attempt to remove resources outside the lab resource groups.
+The script requires the original local Terraform state and refuses to run against a different subscription. After a successful destroy, it verifies that both resource groups are gone, removes the default lab kubeconfig context, and then removes the local state and provider cache. If destroy, verification, or context removal fails, it retains the state for investigation. Custom-named contexts and kubeconfig cluster and user entries are not removed. The script does not attempt to remove resources outside the lab resource groups.
