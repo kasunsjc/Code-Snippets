@@ -194,7 +194,7 @@ resources may still incur charges.
 ## Cleanup
 
 Cleanup deletes the cluster and all its workloads and data. Select the
-subscription used for deployment, then review and confirm the destroy plan:
+subscription used for deployment, then confirm the cleanup prompt:
 
 ```bash
 az account show --output table
@@ -202,7 +202,9 @@ bash AKS-KubeVirt-Demo/cleanup.sh
 ```
 
 The script requires the original local Terraform state and refuses a different
-subscription. After destroy it verifies both resource groups are gone, removes
+subscription. After you confirm, Terraform destroys the resources with
+`-auto-approve` without a separate plan-review prompt. The script then verifies
+both resource groups are gone, removes
 the default lab kubeconfig context, and then removes local state and the provider
 cache. On failure it retains the state for investigation. Custom-named contexts
 and kubeconfig cluster and user entries are not removed. The script does not

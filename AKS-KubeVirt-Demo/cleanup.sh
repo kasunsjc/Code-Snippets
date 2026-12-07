@@ -36,10 +36,17 @@ if [[ -z "$resource_group" || -z "$cluster_name" ]]; then
 fi
 
 az account show --query '{name:name, state:state}' -o table
-echo "This destroys the AKS lab, its workloads, and their data."
-echo "Review the Terraform destroy plan and confirm it to proceed."
+echo "This destroys AKS cluster $cluster_name in $resource_group, its workloads, and their data."
+if ! read -r -p "Are you sure? (yes/no): " confirmation; then
+  echo "No confirmation received; cleanup cancelled." >&2
+  exit 1
+fi
+if [[ "$confirmation" != "yes" ]]; then
+  echo "Cleanup cancelled."
+  exit 0
+fi
 terraform -chdir="$terraform_dir" init -input=false
-terraform -chdir="$terraform_dir" destroy
+terraform -chdir="$terraform_dir" destroy -input=false -auto-approve
 
 for group in "$resource_group" "$node_resource_group"; do
   if ! exists=$(az group exists --subscription "$subscription_id" --name "$group" -o tsv); then
