@@ -51,21 +51,11 @@ Stopping reduces compute charges, but retained disks, networking and other resou
 
 ## Cleanup
 
-Ensure the active subscription is the one used for deployment and review the destroy plan before confirming. This deletes the cluster and all lab workloads and their data.
+This deletes the cluster and all lab workloads and their data. Select the subscription used for deployment, then review and confirm the Terraform destroy plan:
 
 ```bash
-cd AKS-KubeVirt-Lab/terraform
 az account show --output table
-export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
-test "$(terraform output -raw subscription_id)" = "$ARM_SUBSCRIPTION_ID" || { echo "Wrong subscription" >&2; exit 1; }
-terraform destroy
+bash AKS-KubeVirt-Lab/cleanup.sh
 ```
 
-After confirming the resource group and node resource group are gone, remove the local state and downloaded providers:
-
-```bash
-rm -f terraform.tfstate terraform.tfstate.backup
-rm -rf .terraform
-```
-
-Do not delete the state before successful destruction; it is required to track managed resources.
+The script requires the original local Terraform state and refuses to run against a different subscription. After a successful destroy, it verifies that both resource groups are gone before removing the local state and provider cache. If destroy or verification fails, it retains the state for investigation and retry. It does not remove kubeconfig entries or attempt to remove resources outside the lab resource groups.

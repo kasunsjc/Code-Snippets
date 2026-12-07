@@ -90,7 +90,7 @@ articles linked below.
 - **[AKS-KEDA-Demo](./AKS-KEDA-Demo/)** — A hands-on demo showing how **KEDA (Kubernetes Event-Driven Autoscaling)** works on
   - 📄 README: Yes | 📁 Files: 72
 - **[AKS-KubeVirt-Lab](./AKS-KubeVirt-Lab/)** — Provision a KubeVirt-ready AKS environment without deploying example virtual machines.
-  - 📄 README: Yes | 📁 Files: 6
+  - 📄 README: Yes | 📁 Files: 7
 - **[AKS-Monitoring](./AKS-Monitoring/)** — This guide provides an overview of how to monitor Azure Kubernetes Service (AKS) using Azure Monitor, integrate with Azure Managed Grafana, and set up Azure Alerts with Azure Monitor recording and alert rules.
   - 📄 README: Yes | 📁 Files: 3
 - **[AKS-Nginx-Add-on](./AKS-Nginx-Add-on/)** — Deploy the NGINX Ingress Controller as a native AKS add-on with SSL/TLS termination support.
