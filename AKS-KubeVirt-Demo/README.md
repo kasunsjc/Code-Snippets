@@ -118,8 +118,8 @@ Review the configuration and estimated cost before running it:
 **the generated plan is applied without a second prompt**.
 
 The Azure CLI writes to `~/.kube/config`, or the first path in `KUBECONFIG` when
-set. It may ask before overwriting a conflicting entry. The selected context
-remains available for subsequent kubectl commands.
+set. The deployment script overwrites conflicting AKS entries without prompting.
+The selected context remains available for subsequent kubectl commands.
 
 Terraform state is stored in `terraform/` and can contain sensitive credentials.
 Keep the state and backup secure and do not commit them. The same state is needed

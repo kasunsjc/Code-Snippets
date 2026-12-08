@@ -52,7 +52,7 @@ rm -f "${terraform_dir}/.terraform/lab.tfplan"
 resource_group=$(terraform -chdir="$terraform_dir" output -raw resource_group_name)
 cluster=$(terraform -chdir="$terraform_dir" output -raw cluster_name)
 az aks get-credentials --subscription "$subscription_id" --resource-group "$resource_group" \
-  --name "$cluster"
+  --name "$cluster" --overwrite-existing
 kubectl config use-context "$cluster"
 
 bash "${root}/install-kubevirt.sh"
