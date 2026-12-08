@@ -86,7 +86,7 @@ folder does **not** rename or recreate the cluster.
 | [Terraform](https://developer.hashicorp.com/terraform/install) 1.5+ | Provision and destroy infrastructure |
 | [kubectl](https://kubernetes.io/docs/tasks/tools/) 1.35-1.37 | Manage the Kubernetes 1.36 cluster |
 | [jq](https://jqlang.org/) | Check KVM device availability |
-| [virtctl](https://kubevirt.io/user-guide/user_workloads/virtctl_client_tool/) | Required by the deployment script; use a version matching KubeVirt |
+| [virtctl](https://kubevirt.io/user-guide/user_workloads/virtctl_client_tool/) | Manage virtual machines; use a version matching KubeVirt |
 
 Sign in with `az login` and select a subscription with `az account set`. You
 need permission to create AKS and its associated resources. The Azure resource
@@ -112,10 +112,14 @@ bash AKS-KubeVirt-Demo/deploy.sh
 
 The script uses the active Azure CLI subscription and offers an interactive
 sign-in if none is active. It refuses to use existing local state belonging to a
-different subscription. It checks that `virtctl` is on `PATH` before provisioning;
-the check does not verify its version. It generates and applies a Terraform plan, then installs
-KubeVirt using a temporary kubeconfig. Review the configuration and estimated
-cost before running it: **the generated plan is applied without a second prompt**.
+different subscription. It generates and applies a Terraform plan, merges AKS
+credentials into your kubeconfig, selects the demo context, and installs KubeVirt.
+Review the configuration and estimated cost before running it:
+**the generated plan is applied without a second prompt**.
+
+The Azure CLI writes to `~/.kube/config`, or the first path in `KUBECONFIG` when
+set. It may ask before overwriting a conflicting entry. The selected context
+remains available for subsequent kubectl commands.
 
 Terraform state is stored in `terraform/` and can contain sensitive credentials.
 Keep the state and backup secure and do not commit them. The same state is needed
@@ -123,7 +127,7 @@ to manage and clean up this deployment.
 
 ## Connect and verify
 
-The deployment script does not change your normal kubectl context. To connect:
+The deployment script selects the demo context. To reconnect later if necessary:
 
 ```bash
 az aks get-credentials --resource-group rg-kubevirt-lab-dev --name aks-kubevirt-lab-dev
