@@ -7,7 +7,8 @@ Set up a KubeVirt-ready AKS environment for learning to manage virtual machines 
 This demo provides a reusable foundation for exploring [KubeVirt](https://kubevirt.io/).
 Terraform provisions AKS, and the setup script installs the KubeVirt operator and
 its components. **No example virtual machines or application workloads are
-deployed.** You can inspect the environment first and add your own exercises later.
+deployed automatically.** An optional first-VM manifest is included so you can
+create a Fedora guest after verifying the environment.
 
 The demo is for learning, not production. KubeVirt is not an officially supported
 AKS add-on; see the [AKS engineering guidance](https://blog.aks.azure.com/2026/02/06/kubevirt-on-aks).
@@ -69,6 +70,8 @@ AKS-KubeVirt-Demo/
 ├── deploy.sh                 # Provision AKS and install KubeVirt
 ├── install-kubevirt.sh       # Install and verify KubeVirt on the selected cluster
 ├── cleanup.sh                # Destroy the environment after confirmation
+├── kubernetes-manifests/
+│   └── 01-vm-instence.yml    # Optional Fedora VM exercise; not applied by setup
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
@@ -158,14 +161,52 @@ Confirm there are no VM resources until you create your own:
 kubectl get virtualmachines,virtualmachineinstances -A
 ```
 
+## Deploy the first VM
+
+The included [Fedora VM manifest](./kubernetes-manifests/01-vm-instence.yml)
+creates a small guest in the `default` namespace. It uses an ephemeral
+container disk, so changes inside the VM are lost if it is recreated. The VM
+starts automatically after it is created.
+
+Before applying the manifest, replace `REPLACE_ME_BEFORE_APPLY` in its
+cloud-init configuration with a throwaway password for this VM. The password
+is stored in plain text in the manifest, so do not use a real or reused
+password, and do not commit a real password:
+
+```bash
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/01-vm-instence.yml
+kubectl get vm,vmi --namespace default
+kubectl wait --for=condition=Ready vmi/vmi-fedora \
+  --namespace default --timeout=5m
+```
+
+Connect to the guest with SSH. `virtctl` tunnels the connection through the
+Kubernetes API, so this example does not require exposing SSH with a public IP
+or Kubernetes Service. Enter the password configured above when prompted:
+
+```bash
+virtctl ssh fedora@vm/vmi-fedora/default
+```
+
+For serial console access, use the same `fedora` account and password at the
+guest login prompt:
+
+```bash
+virtctl console vmi-fedora --namespace default
+```
+
+Press `Ctrl+]` to disconnect from the serial console. Your Kubernetes identity
+must have permission to access the relevant KubeVirt console and port-forward
+subresources.
+
 ## Learning path
 
 1. **Explore the APIs:** inspect `kubectl get crd | grep kubevirt.io` and compare
    the VM and VMI concepts in the [KubeVirt user guide](https://kubevirt.io/user-guide/).
 2. **Inspect the control plane:** view the KubeVirt pods and the handler on each
    node. Learn how the operator reconciles the KubeVirt custom resource.
-3. **Plan a first VM:** follow the upstream [virtual machine guide](https://kubevirt.io/user-guide/user_workloads/creating_vms/).
-   Creating a VM is a separate, optional exercise and is not included in setup.
+3. **Create your first VM:** follow [Deploy the first VM](#deploy-the-first-vm)
+   or the upstream [virtual machine guide](https://kubevirt.io/user-guide/user_workloads/creating_vms/).
 4. **Explore storage, networking and migration:** review the relevant KubeVirt
    documentation and their prerequisites before creating resources. Additional
    disks, services or public IPs can incur charges.
