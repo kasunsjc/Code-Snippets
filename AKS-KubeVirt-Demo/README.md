@@ -7,8 +7,8 @@ Set up a KubeVirt-ready AKS environment for learning to manage virtual machines 
 This demo provides a reusable foundation for exploring [KubeVirt](https://kubevirt.io/).
 Terraform provisions AKS, and the setup script installs the KubeVirt operator and
 its components. **No example virtual machines or application workloads are
-deployed automatically.** An optional first-VM manifest is included so you can
-create a Fedora guest after verifying the environment.
+deployed automatically.** Optional manifests let you create a Fedora guest with
+either ephemeral or persistent disks after verifying the environment.
 
 The demo is for learning, not production. KubeVirt is not an officially supported
 AKS add-on; see the [AKS engineering guidance](https://blog.aks.azure.com/2026/02/06/kubevirt-on-aks).
@@ -71,7 +71,8 @@ AKS-KubeVirt-Demo/
 ├── install-kubevirt.sh       # Install and verify KubeVirt on the selected cluster
 ├── cleanup.sh                # Destroy the environment after confirmation
 ├── kubernetes-manifests/
-│   └── 01-vm-instence.yml    # Optional Fedora VM exercise; not applied by setup
+│   ├── 01-vm-instence.yml         # Optional Fedora VM with an ephemeral disk
+│   └── 02-vm-persistent-disks.yml # Optional Fedora VM with persistent disks
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
@@ -198,6 +199,64 @@ virtctl console vmi-fedora --namespace default
 Press `Ctrl+]` to disconnect from the serial console. Your Kubernetes identity
 must have permission to access the relevant KubeVirt console and port-forward
 subresources.
+
+## Deploy a VM with persistent disks
+
+The separate [persistent VM manifest](./kubernetes-manifests/02-vm-persistent-disks.yml)
+creates a Fedora VM with a 20 GiB boot disk and a blank 10 GiB data disk.
+The Containerized Data Importer (CDI) imports the same Fedora container disk as
+the first exercise into a boot DataVolume and its PVC. A separate PVC backs the
+data disk. The AKS `managed-csi` storage class dynamically provisions Azure
+Disk PVs; check `kubectl get storageclass managed-csi` first, or change the
+storage class in both resources if needed.
+
+CDI is not installed by the setup script. To install the example's pinned CDI
+release, follow the [upstream installation guide](https://kubevirt.io/user-guide/storage/containerized_data_importer/)
+and run:
+
+```bash
+kubectl apply --server-side -f https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-operator.yaml
+kubectl wait --for=condition=Established crd/cdis.cdi.kubevirt.io --timeout=5m
+kubectl rollout status deployment/cdi-operator --namespace cdi --timeout=5m
+kubectl apply -f https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-cr.yaml
+kubectl wait --for=condition=Available cdi/cdi --timeout=10m
+```
+
+Replace `REPLACE_ME_BEFORE_APPLY` in the new manifest with a throwaway password;
+it is stored in plain text, so never commit a real or reused password. Then:
+
+```bash
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/02-vm-persistent-disks.yml
+kubectl get datavolume,pvc,vm,vmi --namespace default
+kubectl wait --for=condition=Ready vm/vmi-fedora-persistent \
+  --namespace default --timeout=15m
+virtctl ssh fedora@vm/vmi-fedora-persistent/default
+```
+
+The import and Azure Disk provisioning can take several minutes. With a
+`WaitForFirstConsumer` storage class, claims can remain pending until the VM
+is scheduled. If import or startup fails, inspect the DataVolume, PVCs and
+events with `kubectl describe`.
+
+Inside the guest, use `lsblk -f` to identify the blank data disk. It must be
+partitioned or formatted and mounted before use; verify the device carefully
+before formatting so that you do not erase the boot disk. Configure a persistent
+mount in the guest if needed. Both disks preserve changes across VM restarts
+and recreation as long as their PVCs remain. The `ReadWriteOnce` Azure disks
+are not suitable for shared-storage live migration and incur storage charges.
+
+The DataVolume and data PVC are independent of the VM, so deleting just the VM
+does not delete them. To remove the VM and **permanently delete both disks and
+their data**, run:
+
+```bash
+kubectl delete vm vmi-fedora-persistent --namespace default
+kubectl delete datavolume fedora-persistent-boot --namespace default
+kubectl delete pvc fedora-persistent-data --namespace default
+```
+
+The dynamically provisioned PVs normally follow the storage class's reclaim
+policy; check it if you need to confirm whether the Azure disks are deleted.
 
 ## Learning path
 
