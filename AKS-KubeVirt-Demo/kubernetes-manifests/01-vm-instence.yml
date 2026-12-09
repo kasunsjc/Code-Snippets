@@ -1,0 +1,48 @@
+# A small Fedora VM for the first KubeVirt exercise.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: vmi-fedora
+  namespace: default
+  labels:
+    app: vmi-fedora
+spec:
+  # Keep the VM running; KubeVirt creates a VMI from the template below.
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        app: vmi-fedora
+    spec:
+      domain:
+        devices:
+          disks:
+            # Container disks are ephemeral: guest changes are lost when the
+            # VM is recreated. Use a PVC for data that must persist.
+            - disk:
+                bus: virtio
+              name: containerdisk
+            - disk:
+                bus: virtio
+              name: cloudinitdisk
+        resources:
+          requests:
+            memory: 1Gi
+      volumes:
+        - name: containerdisk
+          containerDisk:
+            image: quay.io/containerdisks/fedora:45-1.4
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            # Configure the Fedora account for this disposable learning VM.
+            # Replace the placeholder password before applying; do not use a
+            # real or reused password in this demo manifest.
+            userData: |-
+              #cloud-config
+              ssh_pwauth: true
+              chpasswd:
+                expire: false
+                users:
+                  - name: fedora
+                    password: "Pass@123"
+                    type: text

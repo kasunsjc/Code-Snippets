@@ -1,0 +1,81 @@
+---
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: DataVolume
+metadata:
+  name: fedora-persistent-boot
+  namespace: default
+spec:
+  source:
+    registry:
+      url: "docker://quay.io/containerdisks/fedora:45-1.4"
+  storage:
+    storageClassName: managed-csi
+    accessModes:
+      - ReadWriteOnce
+    volumeMode: Filesystem
+    resources:
+      requests:
+        storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fedora-persistent-data
+  namespace: default
+spec:
+  storageClassName: managed-csi
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: vmi-fedora-persistent
+  namespace: default
+  labels:
+    app: vmi-fedora-persistent
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        app: vmi-fedora-persistent
+    spec:
+      domain:
+        devices:
+          disks:
+            - name: bootdisk
+              bootOrder: 1
+              disk:
+                bus: virtio
+            - name: datadisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+        resources:
+          requests:
+            memory: 1Gi
+      volumes:
+        - name: bootdisk
+          dataVolume:
+            name: fedora-persistent-boot
+        - name: datadisk
+          persistentVolumeClaim:
+            claimName: fedora-persistent-data
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |-
+              #cloud-config
+              ssh_pwauth: true
+              chpasswd:
+                expire: false
+                users:
+                  - name: fedora
+                    password: "Pass@123"
+                    type: text
