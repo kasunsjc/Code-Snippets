@@ -44,5 +44,5 @@ spec:
                 expire: false
                 users:
                   - name: fedora
-                    password: "REPLACE_ME_BEFORE_APPLY"
+                    password: "Pass@123"
                     type: text
