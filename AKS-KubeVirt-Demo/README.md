@@ -188,7 +188,7 @@ or reused one. The password is stored in plain text:
 ```bash
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/01-vm-instence.yml
 kubectl get vm,vmi --namespace default
-kubectl wait --for=condition=Ready vmi/vmi-fedora \
+kubectl wait --for=condition=Ready vm/vmi-fedora \
   --namespace default --timeout=5m
 ```
 
@@ -415,6 +415,9 @@ subscription. After you confirm, Terraform destroys the resources with
 `-auto-approve` without a separate plan-review prompt. The script then verifies
 both resource groups are gone, removes
 the default lab kubeconfig context, and then removes local state and the provider
-cache. On failure it retains the state for investigation. Custom-named contexts
+cache. Before destroying resources, the script saves deployment identifiers in
+`terraform/terraform.tfstate.cleanup.json` so verification and local cleanup can
+be retried even after Terraform removes its outputs. Keep this file and the state
+secure; they are removed after successful cleanup. Custom-named contexts
 and kubeconfig cluster and user entries are not removed. The script does not
 attempt to remove resources outside the lab resource groups.
