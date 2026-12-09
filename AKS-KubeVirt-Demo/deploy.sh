@@ -61,15 +61,3 @@ az aks get-credentials --subscription "$subscription_id" --resource-group "$reso
 kubectl config use-context "$cluster"
 
 bash "${root}/install-kubevirt.sh"
-
-# Install CDI so DataVolumes can import VM boot images into persistent volumes.
-# The operator installs the DataVolume CRD after the CDI resource is created.
-cdi_release="v1.67.0"
-cdi_base_url="https://github.com/kubevirt/containerized-data-importer/releases/download/${cdi_release}"
-kubectl apply --server-side -f "${cdi_base_url}/cdi-operator.yaml"
-kubectl wait --for=condition=Established crd/cdis.cdi.kubevirt.io --timeout=5m
-kubectl rollout status deployment/cdi-operator --namespace cdi --timeout=5m
-kubectl apply -f "${cdi_base_url}/cdi-cr.yaml"
-kubectl wait --for=condition=Available cdi/cdi --timeout=10m
-kubectl wait --for=condition=Established crd/datavolumes.cdi.kubevirt.io --timeout=5m
-echo "CDI is ready; persistent VM manifests can now be applied."

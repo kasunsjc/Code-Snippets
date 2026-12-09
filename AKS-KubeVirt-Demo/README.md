@@ -71,7 +71,7 @@ not a production design.
 AKS-KubeVirt-Demo/
 ├── README.md
 ├── deploy.sh                 # Provision AKS and install KubeVirt and CDI
-├── install-kubevirt.sh       # Install and verify KubeVirt on the selected cluster
+├── install-kubevirt.sh       # Install and verify KubeVirt and CDI on the selected cluster
 ├── cleanup.sh                # Destroy the environment after confirmation
 ├── kubernetes-manifests/
 │   ├── 01-vm-instence.yml         # Optional Fedora VM with an ephemeral disk
@@ -222,10 +222,18 @@ data disk. The AKS `managed-csi` storage class dynamically provisions Azure
 Disk PVs; check `kubectl get storageclass managed-csi` first, or change the
 storage class in both resources if needed.
 
-New deployments install CDI automatically. If this cluster was deployed before
-CDI was added to the script, install the same pinned release on the selected
-cluster before applying the VM manifest. See the
-[upstream installation guide](https://kubevirt.io/user-guide/storage/containerized_data_importer/):
+The deployment calls `install-kubevirt.sh` to install KubeVirt and CDI. To run
+the installer separately against the currently selected cluster, first check
+the context and then run:
+
+```bash
+kubectl config current-context
+bash AKS-KubeVirt-Demo/install-kubevirt.sh
+```
+
+The installer reapplies the pinned KubeVirt configuration as well as installing
+CDI. If you only need CDI on an existing cluster, use the commands below instead.
+See the [upstream installation guide](https://kubevirt.io/user-guide/storage/containerized_data_importer/):
 
 ```bash
 kubectl apply --server-side -f https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-operator.yaml
