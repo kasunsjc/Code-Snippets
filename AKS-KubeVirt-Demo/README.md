@@ -5,10 +5,11 @@ Set up a KubeVirt-ready AKS environment for learning to manage virtual machines 
 ## Overview
 
 This demo provides a reusable foundation for exploring [KubeVirt](https://kubevirt.io/).
-Terraform provisions AKS, and the setup script installs the KubeVirt operator and
-its components. **No example virtual machines or application workloads are
-deployed automatically.** Optional manifests let you create a Fedora guest with
-either ephemeral or persistent disks after verifying the environment.
+Terraform provisions AKS, and the setup script installs KubeVirt and the
+Containerized Data Importer (CDI). **No example virtual machines or application
+workloads are deployed automatically.** Optional manifests let you create a
+Fedora guest with either ephemeral or persistent disks after verifying the
+environment.
 
 The demo is for learning, not production. KubeVirt is not an officially supported
 AKS add-on; see the [AKS engineering guidance](https://blog.aks.azure.com/2026/02/06/kubevirt-on-aks).
@@ -41,6 +42,7 @@ flowchart TB
     AKS --> NRG[Node resource group: rg-kubevirt-lab-dev-nodes]
     subgraph Nodes[Two Ubuntu D4s v5 nodes]
         KV[KubeVirt operator, API, controller and handlers]
+        CDI[CDI operator and components]
         KVM[Nested virtualization / KVM devices]
         Future[Future VM workloads: none deployed]
     end
@@ -55,6 +57,7 @@ flowchart TB
 | Nodes | Two shared system/workload Ubuntu `Standard_D4s_v5` nodes |
 | Networking | Azure CNI Overlay and standard outbound load balancer |
 | KubeVirt | Pinned to v1.10.0; operator and infrastructure components run on AKS nodes |
+| CDI | Pinned to v1.67.0; imports VM disk images into persistent volumes |
 | Workloads | No sample VMs, ingress controllers, or application workloads |
 
 The two nodes allow multi-node exploration, but particular exercises, including
@@ -67,7 +70,7 @@ not a production design.
 ```text
 AKS-KubeVirt-Demo/
 ├── README.md
-├── deploy.sh                 # Provision AKS and install KubeVirt
+├── deploy.sh                 # Provision AKS and install KubeVirt and CDI
 ├── install-kubevirt.sh       # Install and verify KubeVirt on the selected cluster
 ├── cleanup.sh                # Destroy the environment after confirmation
 ├── kubernetes-manifests/
@@ -117,8 +120,8 @@ bash AKS-KubeVirt-Demo/deploy.sh
 The script uses the active Azure CLI subscription and offers an interactive
 sign-in if none is active. It refuses to use existing local state belonging to a
 different subscription. It generates and applies a Terraform plan, merges AKS
-credentials into your kubeconfig, selects the demo context, and installs KubeVirt.
-Review the configuration and estimated cost before running it:
+credentials into your kubeconfig, selects the demo context, and installs KubeVirt
+and CDI. Review the configuration and estimated cost before running it:
 **the generated plan is applied without a second prompt**.
 
 The Azure CLI writes to `~/.kube/config`, or the first path in `KUBECONFIG` when
@@ -155,8 +158,17 @@ kubectl get nodes -o json | jq -r '.items[] | [.metadata.name, (.status.allocata
 ```
 
 Kubernetes can display device quantities as `1k`; a positive value indicates an
-advertised device. The setup checks device availability but does not boot a test VM.
-Confirm there are no VM resources until you create your own:
+advertised device. Check that CDI is available for importing persistent VM
+disks:
+
+```bash
+kubectl get cdi cdi
+kubectl wait --for=condition=Available cdi/cdi --timeout=10m
+kubectl -n cdi get pods
+```
+
+The setup checks device availability but does not boot a test VM. Confirm there
+are no VM resources until you create your own:
 
 ```bash
 kubectl get virtualmachines,virtualmachineinstances -A
@@ -210,9 +222,10 @@ data disk. The AKS `managed-csi` storage class dynamically provisions Azure
 Disk PVs; check `kubectl get storageclass managed-csi` first, or change the
 storage class in both resources if needed.
 
-CDI is not installed by the setup script. To install the example's pinned CDI
-release, follow the [upstream installation guide](https://kubevirt.io/user-guide/storage/containerized_data_importer/)
-and run:
+New deployments install CDI automatically. If this cluster was deployed before
+CDI was added to the script, install the same pinned release on the selected
+cluster before applying the VM manifest. See the
+[upstream installation guide](https://kubevirt.io/user-guide/storage/containerized_data_importer/):
 
 ```bash
 kubectl apply --server-side -f https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-operator.yaml
@@ -220,6 +233,7 @@ kubectl wait --for=condition=Established crd/cdis.cdi.kubevirt.io --timeout=5m
 kubectl rollout status deployment/cdi-operator --namespace cdi --timeout=5m
 kubectl apply -f https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-cr.yaml
 kubectl wait --for=condition=Available cdi/cdi --timeout=10m
+kubectl wait --for=condition=Established crd/datavolumes.cdi.kubevirt.io --timeout=5m
 ```
 
 Replace `REPLACE_ME_BEFORE_APPLY` in the new manifest with a throwaway password;
@@ -277,6 +291,7 @@ policy; check it if you need to confirm whether the Azure disks are deleted.
 | Azure login or wrong subscription | Run `az account show`; use `az login` and `az account set` if needed. |
 | SKU or quota error | Check D4s v5 availability and regional/DSv5 vCPU quota in the selected region. |
 | KubeVirt not available | Run `kubectl -n kubevirt get pods -o wide` and `kubectl -n kubevirt describe kubevirt kubevirt`. |
+| DataVolume kind not found or CDI not available | Install CDI as described in [Deploy a VM with persistent disks](#deploy-a-vm-with-persistent-disks), then check `kubectl -n cdi get pods`. |
 | KVM not advertised | Confirm both nodes use a nested-virtualization-capable SKU and inspect `virt-handler` pods. |
 | Cannot connect with kubectl | Check the active subscription and context, then fetch credentials again. Use a compatible kubectl version. |
 | Terraform state missing | Restore the original state before modifying or destroying the cluster; do not start a new deployment against existing resource names. |
