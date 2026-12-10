@@ -181,15 +181,14 @@ creates a small guest in the `default` namespace. It uses an ephemeral
 container disk, so changes inside the VM are lost if it is recreated. The VM
 starts automatically after it is created.
 
-Before applying the manifest, replace `REPLACE_ME_BEFORE_APPLY` in its
-cloud-init configuration with a throwaway password for this VM. The password
-is stored in plain text in the manifest, so do not use a real or reused
-password, and do not commit a real password:
+The cloud-init configuration contains a public demo password. Change it before
+applying the manifest if needed; use only a throwaway password, never a real
+or reused one. The password is stored in plain text:
 
 ```bash
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/01-vm-instence.yml
 kubectl get vm,vmi --namespace default
-kubectl wait --for=condition=Ready vmi/vmi-fedora \
+kubectl wait --for=condition=Ready vm/vmi-fedora \
   --namespace default --timeout=5m
 ```
 
@@ -244,8 +243,8 @@ kubectl wait --for=condition=Available cdi/cdi --timeout=10m
 kubectl wait --for=condition=Established crd/datavolumes.cdi.kubevirt.io --timeout=5m
 ```
 
-Replace `REPLACE_ME_BEFORE_APPLY` in the new manifest with a throwaway password;
-it is stored in plain text, so never commit a real or reused password. Then:
+The manifest contains a public demo password in plain text. Change it if needed;
+use only a throwaway password, never a real or reused one. Then:
 
 ```bash
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/02-vm-persistent-disks.yml
@@ -266,6 +265,88 @@ before formatting so that you do not erase the boot disk. Configure a persistent
 mount in the guest if needed. Both disks preserve changes across VM restarts
 and recreation as long as their PVCs remain. The `ReadWriteOnce` Azure disks
 are not suitable for shared-storage live migration and incur storage charges.
+
+### Check that disk data persists
+
+This exercise writes one marker to the boot disk and another to the data disk,
+then checks them after KubeVirt replaces the running VM instance. First check
+the DataVolume and claims from your workstation:
+
+```bash
+kubectl get datavolume fedora-persistent-boot -n default
+kubectl get pvc fedora-persistent-boot fedora-persistent-data -n default -o wide
+kubectl get vmi vmi-fedora-persistent -n default \
+  -o jsonpath='{.metadata.uid}'; echo
+virtctl ssh fedora@vm/vmi-fedora-persistent/default
+```
+
+Note the instance UID for comparison after the restart. In the guest, inspect
+the disks and confirm which one is the boot disk:
+
+```bash
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+findmnt -T /
+```
+
+The second disk should be blank and approximately 10 GiB. If it is missing, do
+not continue: check the VM's disk configuration, PVC status and VMI events.
+This disk is not automatically formatted or mounted.
+
+**Formatting erases a disk.** The following example is only for a newly created,
+empty data disk confirmed to be `/dev/vdb`. If the device name differs, replace
+it in both commands; never format the boot disk or a disk containing data.
+
+```bash
+sudo mkfs.ext4 /dev/vdb
+sudo mkdir -p /mnt/kubevirt-data
+sudo mount /dev/vdb /mnt/kubevirt-data
+findmnt -T /mnt/kubevirt-data
+```
+
+Confirm `findmnt` shows the data disk, not the root filesystem. Write the
+markers and exit the guest:
+
+```bash
+printf 'persistent boot disk\n' > ~/pv-boot-check.txt
+printf 'persistent data disk\n' | sudo tee /mnt/kubevirt-data/pv-data-check.txt
+sync
+exit
+```
+
+From your workstation, restart the VM and watch until a **new UID** appears.
+This can take several minutes:
+
+```bash
+virtctl restart vmi-fedora-persistent --namespace default
+kubectl get vmi vmi-fedora-persistent -n default -w \
+  -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,PHASE:.status.phase
+```
+
+Press `Ctrl+C` after confirming the UID has changed. If the watch started
+after the replacement, compare the UID using the earlier `jsonpath` command.
+If the instance is temporarily absent, retry the watch. Then wait for readiness
+and reconnect:
+
+```bash
+kubectl wait --for=condition=Ready vmi/vmi-fedora-persistent -n default --timeout=10m
+virtctl ssh fedora@vm/vmi-fedora-persistent/default
+```
+
+The data disk was mounted manually, so mount it again after checking its device
+name with `lsblk -f`. Substitute the correct data device if it is not `/dev/vdb`:
+
+```bash
+lsblk -f
+sudo mount /dev/vdb /mnt/kubevirt-data
+findmnt -T /mnt/kubevirt-data
+cat ~/pv-boot-check.txt
+cat /mnt/kubevirt-data/pv-data-check.txt
+```
+
+The expected output is `persistent boot disk` and `persistent data disk`.
+The guest's boot disk can show several mount points on one device; use
+`findmnt` to inspect them. For automatic mounting, configure the data disk by
+filesystem UUID in the guest. The example does not modify `/etc/fstab`.
 
 The DataVolume and data PVC are independent of the VM, so deleting just the VM
 does not delete them. To remove the VM and **permanently delete both disks and
@@ -334,6 +415,9 @@ subscription. After you confirm, Terraform destroys the resources with
 `-auto-approve` without a separate plan-review prompt. The script then verifies
 both resource groups are gone, removes
 the default lab kubeconfig context, and then removes local state and the provider
-cache. On failure it retains the state for investigation. Custom-named contexts
+cache. Before destroying resources, the script saves deployment identifiers in
+`terraform/terraform.tfstate.cleanup.json` so verification and local cleanup can
+be retried even after Terraform removes its outputs. Keep this file and the state
+secure; they are removed after successful cleanup. Custom-named contexts
 and kubeconfig cluster and user entries are not removed. The script does not
 attempt to remove resources outside the lab resource groups.

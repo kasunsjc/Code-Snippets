@@ -42,10 +42,16 @@ az account show --query '{name:name, state:state}' -o table
 # Refuse to apply an existing state from another subscription.
 terraform -chdir="$terraform_dir" init -input=false
 if [[ -f "${terraform_dir}/terraform.tfstate" ]]; then
-  state_subscription=$(terraform -chdir="$terraform_dir" output -raw subscription_id)
-  if [[ "$state_subscription" != "$subscription_id" ]]; then
-    echo "The existing Terraform state belongs to a different subscription; select that subscription first." >&2
+  state=$(terraform -chdir="$terraform_dir" state pull)
+  if ! resource_count=$(jq -er '[.resources[] | select(.mode == "managed") | .instances[]] | length' <<<"$state"); then
+    echo "Could not inspect Terraform state; deployment cancelled." >&2
     exit 1
+  fi
+  if [[ "$resource_count" != "0" ]]; then
+    if ! state_subscription=$(terraform -chdir="$terraform_dir" output -raw subscription_id) || [[ "$state_subscription" != "$subscription_id" ]]; then
+      echo "The existing Terraform state has no matching subscription; select the original subscription first." >&2
+      exit 1
+    fi
   fi
 fi
 # Apply the saved plan without a second approval prompt.
