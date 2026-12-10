@@ -413,7 +413,12 @@ kubectl get vm fedora-cluster-profile -n default
 
 `NotFound` means a name is available. If an object already exists, do not
 overwrite it: choose another name and update its references in the VM manifest.
-Resolve permission or connectivity errors before continuing. Then apply:
+Resolve permission or connectivity errors before continuing.
+
+Both VM manifests use the same public demo password as the earlier Fedora
+examples. Cloud-init stores it in plain text in the VM resource. Change it in
+both manifests before applying if needed, and use only a throwaway password,
+never a real or reused one. Then apply:
 
 ```bash
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/03-custom-instancetype-preference.yml
@@ -454,10 +459,19 @@ done
 Expect `1Gi` guest memory for both. The namespaced-profile VM has two cores,
 a `sata` container disk override and a `virtio` cloud-init disk. The
 cluster-profile VM has two sockets and both disks use `virtio`. Both interface
-models are `virtio`. The VMs use ephemeral container disks and do not configure
-guest login credentials. No CDI or persistent disks are needed. If a VMI does
-not become ready, inspect it with `kubectl describe vmi <name> -n default` and
-check its events.
+models are `virtio`. The VMs use ephemeral container disks; no CDI or persistent
+disks are needed. If a VMI does not become ready, inspect it with
+`kubectl describe vmi <name> -n default` and check its events.
+
+Connect as `fedora` using the password in the corresponding manifest:
+
+```bash
+virtctl ssh fedora@vm/fedora-custom-profile/default
+virtctl ssh fedora@vm/fedora-cluster-profile/default
+```
+
+Alternatively, run `virtctl console <name> -n default` and log in at the serial
+console. Press `Ctrl+]` to disconnect.
 
 To experiment with different values, edit the profile manifest and reapply it.
 Reapplying the file updates all four profiles, including the cluster-wide

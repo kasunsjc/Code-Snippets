@@ -41,3 +41,10 @@ spec:
             userData: |-
               #cloud-config
               hostname: fedora-custom-profile
+              ssh_pwauth: true
+              chpasswd:
+                expire: false
+                users:
+                  - name: fedora
+                    password: "Pass@123"
+                    type: text
