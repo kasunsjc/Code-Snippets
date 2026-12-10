@@ -1,0 +1,23 @@
+---
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachineInstancetype
+metadata:
+  name: lab-small
+  namespace: default
+spec:
+  cpu:
+    guest: 2
+  memory:
+    guest: 1Gi
+---
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachinePreference
+metadata:
+  name: lab-fedora
+  namespace: default
+spec:
+  cpu:
+    preferredCPUTopology: cores
+  devices:
+    preferredDiskBus: virtio
+    preferredInterfaceModel: virtio
