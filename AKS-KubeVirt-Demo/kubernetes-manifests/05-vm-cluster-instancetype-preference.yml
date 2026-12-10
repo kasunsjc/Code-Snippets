@@ -1,0 +1,42 @@
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: fedora-cluster-profile
+  namespace: default
+spec:
+  runStrategy: Halted
+  instancetype:
+    kind: VirtualMachineClusterInstancetype
+    name: kubevirt-lab-small
+  preference:
+    kind: VirtualMachineClusterPreference
+    name: kubevirt-lab-fedora
+  template:
+    metadata:
+      labels:
+        app: fedora-cluster-profile
+    spec:
+      domain:
+        devices:
+          disks:
+            - name: containerdisk
+              bootOrder: 1
+              disk: {}
+            - name: cloudinitdisk
+              disk: {}
+          interfaces:
+            - name: default
+              masquerade: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: containerdisk
+          containerDisk:
+            image: quay.io/containerdisks/fedora:45-1.4
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |-
+              #cloud-config
+              hostname: fedora-cluster-profile

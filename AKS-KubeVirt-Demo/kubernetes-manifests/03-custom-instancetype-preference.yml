@@ -21,3 +21,24 @@ spec:
   devices:
     preferredDiskBus: virtio
     preferredInterfaceModel: virtio
+---
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachineClusterInstancetype
+metadata:
+  name: kubevirt-lab-small
+spec:
+  cpu:
+    guest: 2
+  memory:
+    guest: 1Gi
+---
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachineClusterPreference
+metadata:
+  name: kubevirt-lab-fedora
+spec:
+  cpu:
+    preferredCPUTopology: sockets
+  devices:
+    preferredDiskBus: virtio
+    preferredInterfaceModel: virtio
