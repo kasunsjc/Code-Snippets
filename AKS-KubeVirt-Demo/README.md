@@ -431,13 +431,11 @@ kubectl get virtualmachineclusterpreference kubevirt-lab-fedora -o yaml
 kubectl get vm fedora-custom-profile fedora-cluster-profile -n default
 ```
 
-### Start and compare the VMs
+### Compare the VMs
 
-Both VMs are initially halted. Start them and inspect the resulting VMIs:
+Both VMs start automatically after they are created. Wait for the resulting VMIs:
 
 ```bash
-virtctl start fedora-custom-profile -n default
-virtctl start fedora-cluster-profile -n default
 kubectl wait --for=create vmi/fedora-custom-profile -n default --timeout=2m
 kubectl wait --for=condition=Ready vmi/fedora-custom-profile -n default --timeout=10m
 kubectl wait --for=create vmi/fedora-cluster-profile -n default --timeout=2m
@@ -478,14 +476,13 @@ Reapplying the file updates all four profiles, including the cluster-wide
 resources, so coordinate any shared changes with other users.
 KubeVirt captures profile revisions for a VM, so a running VM does not
 automatically pick up profile changes. Delete and recreate this disposable VM
-after updating its namespaced profile, then start it and inspect the new VMI
+after updating its namespaced profile, then inspect the new VMI
 again. The same procedure works with the cluster-profile VM's manifest:
 
 ```bash
 kubectl delete -f AKS-KubeVirt-Demo/kubernetes-manifests/04-vm-custom-instancetype-preference.yml
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/03-custom-instancetype-preference.yml
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/04-vm-custom-instancetype-preference.yml
-virtctl start fedora-custom-profile -n default
 kubectl wait --for=create vmi/fedora-custom-profile -n default --timeout=2m
 kubectl wait --for=condition=Ready vmi/fedora-custom-profile -n default --timeout=10m
 ```

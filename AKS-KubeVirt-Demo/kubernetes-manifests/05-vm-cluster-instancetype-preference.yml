@@ -5,7 +5,7 @@ metadata:
   name: fedora-cluster-profile
   namespace: default
 spec:
-  runStrategy: Halted
+  runStrategy: Always
   instancetype:
     kind: VirtualMachineClusterInstancetype
     name: kubevirt-lab-small

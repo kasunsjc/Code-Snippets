@@ -5,7 +5,7 @@ metadata:
   name: fedora-custom-profile
   namespace: default
 spec:
-  runStrategy: Halted
+  runStrategy: Always
   instancetype:
     kind: VirtualMachineInstancetype
     name: lab-small
