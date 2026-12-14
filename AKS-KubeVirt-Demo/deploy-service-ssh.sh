@@ -47,17 +47,14 @@ echo "Deploying to context: $context, namespace: $namespace"
 kubectl get crd virtualmachines.kubevirt.io >/dev/null
 kubectl apply -f "$manifests/06-ssh-namespace.yml"
 
-user_data=$(sed "s|__SSH_PUBLIC_KEY__|$public_key|" "$root/ssh-cloud-init.yaml")
-jq -n --arg namespace "$namespace" --arg userdata "$user_data" \
-  '{apiVersion:"v1", kind:"Secret",
-    metadata:{name:"fedora-ssh-cloud-init", namespace:$namespace},
-    type:"Opaque", stringData:{userdata:$userdata}}' |
+# Insert the validated public key into the cloud-init Secret template.
+sed "s|__SSH_PUBLIC_KEY__|$public_key|" "$manifests/07-ssh-cloud-init-secret.yml" |
   kubectl apply -f -
 
-kubectl apply -f "$manifests/07-ssh-vm.yml"
+kubectl apply -f "$manifests/08-ssh-vm.yml"
 kubectl -n "$namespace" wait vm/fedora-ssh --for=condition=Ready --timeout=10m
 
-kubectl create --dry-run=client -f "$manifests/08-ssh-service.yml" -o json |
+kubectl create --dry-run=client -f "$manifests/09-ssh-service.yml" -o json |
   jq --arg cidr "$source_cidr" '.spec.loadBalancerSourceRanges = [$cidr]' |
   kubectl apply -f -
 

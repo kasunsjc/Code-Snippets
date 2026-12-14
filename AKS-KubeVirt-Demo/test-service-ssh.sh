@@ -23,8 +23,12 @@ case "$*" in
     ;;
   "apply -f -")
     payload=$(cat)
-    kind=$(jq -r .kind <<<"$payload")
-    printf '%s\n' "$payload" > "$TEST_OUTPUT/$kind.json"
+    if kind=$(jq -er .kind <<<"$payload" 2>/dev/null); then
+      printf '%s\n' "$payload" > "$TEST_OUTPUT/$kind.json"
+    else
+      kind=$(sed -n 's/^kind: //p' <<<"$payload")
+      printf '%s\n' "$payload" > "$TEST_OUTPUT/$kind.yaml"
+    fi
     ;;
   "apply -f "*) [[ -f "$3" ]] ;;
   *"get service fedora-ssh"*) echo 192.0.2.10 ;;
@@ -60,8 +64,8 @@ expect_rejected "$work/invalid.pub" 203.0.113.1/32
 
 bash "$root/deploy-service-ssh.sh" "$work/client.pub" 203.0.113.1/32
 jq -e '.spec.loadBalancerSourceRanges == ["203.0.113.1/32"]' "$work/Service.json" >/dev/null
-jq -e '.metadata.namespace == "kubevirt-service-ssh" and .stringData.userdata' "$work/Secret.json" >/dev/null
-jq -r '.stringData.userdata' "$work/Secret.json" > "$work/userdata"
+grep -Fqx '  namespace: kubevirt-service-ssh' "$work/Secret.yaml"
+cp "$work/Secret.yaml" "$work/userdata"
 grep -Fq "$(awk '{print $1 " " $2}' "$work/client.pub")" "$work/userdata"
 grep -Fq 'AuthenticationMethods publickey' "$work/userdata"
 grep -Fq 'PasswordAuthentication no' "$work/userdata"

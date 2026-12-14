@@ -80,8 +80,26 @@ bash AKS-KubeVirt-Demo/deploy-service-ssh.sh \
 ```
 
 The script validates a single Ed25519 public key and an IPv4 `/32` before any
-cluster changes. It creates cloud-init userdata in a Kubernetes Secret, starts
-the VM, and applies the Service with your explicit `loadBalancerSourceRanges`.
+cluster changes. It then applies the manifests in order:
+
+| Manifest | Purpose |
+| --- | --- |
+| [06-ssh-namespace.yml](./kubernetes-manifests/06-ssh-namespace.yml) | Dedicated namespace for the exercise |
+| [07-ssh-cloud-init-secret.yml](./kubernetes-manifests/07-ssh-cloud-init-secret.yml) | Cloud-init userdata: creates `fedora` with your public key and key-only SSH |
+| [08-ssh-vm.yml](./kubernetes-manifests/08-ssh-vm.yml) | Fedora VM that reads the Secret on first boot |
+| [09-ssh-service.yml](./kubernetes-manifests/09-ssh-service.yml) | LoadBalancer for TCP 22, restricted to your `/32` |
+
+The Secret manifest contains a `__SSH_PUBLIC_KEY__` placeholder; the script
+replaces it with your validated public key. The equivalent manual step is:
+
+```bash
+sed "s|__SSH_PUBLIC_KEY__|$(cat "$HOME/.ssh/kubevirt-service-demo.pub")|" \
+  AKS-KubeVirt-Demo/kubernetes-manifests/07-ssh-cloud-init-secret.yml |
+  kubectl apply -f -
+```
+
+Only the public key goes into the Secret. The script also sets your explicit
+`loadBalancerSourceRanges` on the Service.
 It does not discover your IP through an external website. The checked-in Service
 uses an RFC 5737 documentation address, not `0.0.0.0/0`; use the deployment script
 rather than applying the whole manifests directory.
@@ -238,7 +256,7 @@ retained for you to remove when no longer needed. Do not use the main
 bash AKS-KubeVirt-Demo/test-service-ssh.sh
 shellcheck -S warning -e SC2034,SC2046,SC2207 AKS-KubeVirt-Demo/*-service-ssh.sh
 yamllint -d '{extends: relaxed, rules: {line-length: {max: 200}}}' \
-  AKS-KubeVirt-Demo/ssh-cloud-init.yaml AKS-KubeVirt-Demo/kubernetes-manifests/0[678]-ssh-*.yml
+  AKS-KubeVirt-Demo/kubernetes-manifests/0[6-9]-ssh-*.yml
 ```
 
 The local test uses a mock Kubernetes CLI; it does not deploy cloud resources.

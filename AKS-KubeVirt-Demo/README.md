@@ -77,7 +77,6 @@ AKS-KubeVirt-Demo/
 ├── deploy-service-ssh.sh     # Deploy the SSH exercise to the existing cluster
 ├── cleanup-service-ssh.sh    # Remove only the SSH exercise
 ├── test-service-ssh.sh       # Run local tests without a cluster
-├── ssh-cloud-init.yaml       # Guest configuration and public-key template
 ├── kubernetes-manifests/
 │   ├── 01-vm-instence.yml         # Optional Fedora VM with an ephemeral disk
 │   ├── 02-vm-persistent-disks.yml # Optional Fedora VM with persistent disks
@@ -85,8 +84,9 @@ AKS-KubeVirt-Demo/
 │   ├── 04-vm-custom-instancetype-preference.yml # VM using namespaced profiles
 │   ├── 05-vm-cluster-instancetype-preference.yml # VM using cluster-wide profiles
 │   ├── 06-ssh-namespace.yml       # Dedicated namespace for the SSH exercise
-│   ├── 07-ssh-vm.yml              # Fedora VM with key-only SSH
-│   └── 08-ssh-service.yml         # LoadBalancer template restricted by source IP
+│   ├── 07-ssh-cloud-init-secret.yml # Cloud-init Secret with a public-key placeholder
+│   ├── 08-ssh-vm.yml              # Fedora VM with key-only SSH
+│   └── 09-ssh-service.yml         # LoadBalancer template restricted by source IP
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
