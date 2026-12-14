@@ -73,12 +73,20 @@ AKS-KubeVirt-Demo/
 ├── deploy.sh                 # Provision AKS and install KubeVirt and CDI
 ├── install-kubevirt.sh       # Install and verify KubeVirt and CDI on the selected cluster
 ├── cleanup.sh                # Destroy the environment after confirmation
+├── service-ssh.md            # Optional public LoadBalancer and key-only SSH walkthrough
+├── deploy-service-ssh.sh     # Deploy the SSH exercise to the existing cluster
+├── cleanup-service-ssh.sh    # Remove only the SSH exercise
+├── test-service-ssh.sh       # Run local tests without a cluster
+├── ssh-cloud-init.yaml       # Guest configuration and public-key template
 ├── kubernetes-manifests/
 │   ├── 01-vm-instence.yml         # Optional Fedora VM with an ephemeral disk
 │   ├── 02-vm-persistent-disks.yml # Optional Fedora VM with persistent disks
 │   ├── 03-custom-instancetype-preference.yml # Namespaced and cluster-wide profiles
 │   ├── 04-vm-custom-instancetype-preference.yml # VM using namespaced profiles
-│   └── 05-vm-cluster-instancetype-preference.yml # VM using cluster-wide profiles
+│   ├── 05-vm-cluster-instancetype-preference.yml # VM using cluster-wide profiles
+│   ├── 06-ssh-namespace.yml       # Dedicated namespace for the SSH exercise
+│   ├── 07-ssh-vm.yml              # Fedora VM with key-only SSH
+│   └── 08-ssh-service.yml         # LoadBalancer template restricted by source IP
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
@@ -213,6 +221,11 @@ virtctl console vmi-fedora --namespace default
 Press `Ctrl+]` to disconnect from the serial console. Your Kubernetes identity
 must have permission to access the relevant KubeVirt console and port-forward
 subresources.
+
+For external SSH through a Kubernetes Service with public-key-only
+authentication, follow the [Service and SSH exercise](./service-ssh.md).
+It reuses this cluster and restricts its public LoadBalancer to your supplied
+public IPv4 `/32`.
 
 ## Deploy a VM with persistent disks
 

@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: fedora-ssh
+  namespace: kubevirt-service-ssh
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  # Documentation-only address: deploy-service-ssh.sh replaces this with your explicit /32.
+  loadBalancerSourceRanges:
+    - 192.0.2.1/32
+  selector:
+    app: fedora-ssh
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: 22
+      protocol: TCP
