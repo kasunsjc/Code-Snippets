@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: developer-pod
+  namespace: default
+  labels:
+    role: developer
+spec:
+  containers:
+    - name: developer
+      image: mcr.microsoft.com/azure-cli:latest
+      command:
+        - sleep
+        - infinity
