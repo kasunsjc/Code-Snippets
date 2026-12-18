@@ -23,9 +23,9 @@ variable "kubernetes_version" {
 }
 
 variable "node_vm_size" {
-  description = "VM size for the AKS system node pool."
+  description = "VM size for the AKS system node pool; choose a supported SKU with at least 4 vCPUs and 4 GB of memory."
   type        = string
-  default     = "Standard_D2s_v5"
+  default     = "Standard_D4s_v5"
 }
 
 variable "node_count" {
@@ -92,11 +92,6 @@ variable "firewall_private_ip" {
   description = "Private IP reported by the controller-managed Azure Firewall; required when routing is enabled."
   type        = string
   default     = ""
-
-  validation {
-    condition     = !var.enable_firewall_route || (can(cidrhost("${var.firewall_private_ip}/32", 0)) && !strcontains(var.firewall_private_ip, ":"))
-    error_message = "Set firewall_private_ip to the private IPv4 address reported by the deployed AzureFirewall resource before enabling the firewall route."
-  }
 }
 
 variable "tags" {

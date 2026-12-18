@@ -20,26 +20,29 @@ resource "azurerm_virtual_network" "this" {
 
 # Provides pod and node addresses from the VNet; Overlay mode is intentionally not used.
 resource "azurerm_subnet" "aks" {
-  name                 = "aks-subnet"
-  resource_group_name  = azurerm_resource_group.this.name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [var.aks_subnet_cidr]
+  name                            = "aks-subnet"
+  resource_group_name             = azurerm_resource_group.this.name
+  virtual_network_name            = azurerm_virtual_network.this.name
+  address_prefixes                = [var.aks_subnet_cidr]
+  default_outbound_access_enabled = false
 }
 
 # Creates the dedicated data-plane subnet required by Azure Firewall.
 resource "azurerm_subnet" "firewall" {
-  name                 = "AzureFirewallSubnet"
-  resource_group_name  = azurerm_resource_group.this.name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [var.firewall_subnet_cidr]
+  name                            = "AzureFirewallSubnet"
+  resource_group_name             = azurerm_resource_group.this.name
+  virtual_network_name            = azurerm_virtual_network.this.name
+  address_prefixes                = [var.firewall_subnet_cidr]
+  default_outbound_access_enabled = false
 }
 
 # Creates the dedicated management subnet required by this preview's firewall setup.
 resource "azurerm_subnet" "firewall_management" {
-  name                 = "AzureFirewallManagementSubnet"
-  resource_group_name  = azurerm_resource_group.this.name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [var.firewall_management_subnet_cidr]
+  name                            = "AzureFirewallManagementSubnet"
+  resource_group_name             = azurerm_resource_group.this.name
+  virtual_network_name            = azurerm_virtual_network.this.name
+  address_prefixes                = [var.firewall_management_subnet_cidr]
+  default_outbound_access_enabled = false
 }
 
 # Supplies the static data-plane public IP resource consumed by the AzureFirewall CR.
@@ -80,11 +83,12 @@ resource "azurerm_user_assigned_identity" "aks" {
   tags                = var.tags
 }
 
-# Allows the AKS control-plane identity to attach and manage its custom subnet.
+# Authorizes the AKS control plane to manage networking in the dedicated BYO VNet.
 resource "azurerm_role_assignment" "aks_network_contributor" {
-  scope                = azurerm_subnet.aks.id
+  scope                = azurerm_virtual_network.this.id
   role_definition_name = "Network Contributor"
   principal_id         = azurerm_user_assigned_identity.aks.principal_id
+  principal_type       = "ServicePrincipal"
 }
 
 # Allows the federated controller identity to manage firewall resources in this demo RG.
@@ -92,6 +96,7 @@ resource "azurerm_role_assignment" "controller_network_contributor" {
   scope                = azurerm_resource_group.this.id
   role_definition_name = "Network Contributor"
   principal_id         = azurerm_user_assigned_identity.controller.principal_id
+  principal_type       = "ServicePrincipal"
 }
 
 # Creates the AKS cluster using custom VNet networking, OIDC, and workload identity.
@@ -128,11 +133,14 @@ resource "azurerm_kubernetes_cluster" "this" {
   network_profile {
     network_plugin    = "azure"
     network_policy    = "azure"
-    network_mode      = "transparent"
     load_balancer_sku = "standard"
     outbound_type     = "loadBalancer"
     service_cidr      = var.service_cidr
     dns_service_ip    = var.dns_service_ip
+  }
+
+  lifecycle {
+    ignore_changes = [default_node_pool[0].node_count]
   }
 
   depends_on = [azurerm_role_assignment.aks_network_contributor]
@@ -155,6 +163,13 @@ resource "azurerm_route" "firewall_default" {
   address_prefix         = "0.0.0.0/0"
   next_hop_type          = "VirtualAppliance"
   next_hop_in_ip_address = var.firewall_private_ip
+
+  lifecycle {
+    precondition {
+      condition     = can(cidrnetmask("${var.firewall_private_ip}/32"))
+      error_message = "Set firewall_private_ip to the private IPv4 address reported by the deployed AzureFirewall resource before enabling the firewall route."
+    }
+  }
 }
 
 # Associates the route only after the controller reports the firewall deployed.

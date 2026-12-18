@@ -26,9 +26,17 @@ Terraform creates the Azure infrastructure and identity prerequisites. The deplo
 
 - An Azure subscription with access to Azure Firewall for Containers public preview and a supported region. Check the [official deployment guide](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers) for current regions and preview availability.
 - Azure CLI (`az login` completed), Terraform 1.6+, `kubectl`, Helm 3, and Bash.
-- Permissions to create AKS, networking and managed identity resources, and assign `Network Contributor` roles at the demo resource-group/subnet scopes.
+- Permissions to create AKS, networking and managed identity resources, and assign `Network Contributor` on the dedicated VNet for AKS and on the demo resource group for the firewall controller.
+- Capacity and quota for `Standard_D4s_v5` or another supported [AKS system node pool size](https://learn.microsoft.com/azure/aks/use-system-pools#system-and-user-node-pools) with at least 4 vCPUs and 4 GB of memory.
 
 ## Deploy everything
+
+Set the preview subscription explicitly so that AzureRM and Azure CLI use the same subscription. Use this same subscription when cleaning up:
+
+```bash
+export ARM_SUBSCRIPTION_ID='<preview-subscription-id>'
+az account set --subscription "$ARM_SUBSCRIPTION_ID"
+```
 
 Optionally customize the defaults in Terraform variables. Copy the example file to Terraform's ignored `terraform.tfvars` path and edit it:
 
@@ -43,13 +51,20 @@ Choose a supported region and a VM size available to your subscription. Then run
 ./AKS-Azure-Firewall-Containers/deploy.sh
 ```
 
-If you started a deployment from an earlier revision of this demo, inspect `terraform plan` before rerunning: the AKS control-plane identity now uses a pre-authorized user-assigned identity for custom-VNet access. You may need to clean up and redeploy rather than migrate existing state in place.
+If you started a deployment from an earlier revision, inspect `terraform plan` before rerunning. The corrected configuration changes the AKS VM size, network permissions, and default subnet outbound access. If the plan would disrupt an existing deployment, clean it up with the revision that created it before redeploying.
 
 The script first creates the network and identity role assignments, pauses for Azure RBAC propagation, then creates the AKS cluster and other infrastructure. It installs the pinned controller chart, provisions the firewall, and applies the subnet route only after the firewall reports `Deployment` reason `Ready`. Initial provisioning can take a while, especially while AKS and Azure Firewall are created. The controller-managed base policy allows required AKS outbound connectivity and HTTPS to `*.afc.azure.com`; if you supply a custom base policy instead, configure equivalent AKS rules before routing. Do not manually attach the policy before the route is configured: the first attachment disables pod SNAT, and missing routing can interrupt pod egress.
 
-The route defaults to disabled in Terraform to preserve bootstrap connectivity. The script's second Terraform apply enables it using the firewall's reported private IP. On repeated deployments it retains the existing association rather than detaching a live route.
+The subnets disable Azure's implicit outbound access. AKS uses its Standard Load Balancer for bootstrap egress while the firewall route is disabled. The script's second Terraform apply routes subnet egress through the firewall using the private IPv4 address reported by the controller; it does not change the AKS outbound type. On repeated deployments it retains the existing association rather than detaching a live route.
 
 To run Terraform manually, first provision the infrastructure with `enable_firewall_route = false`, install the controller, and create/wait for the `AzureFirewall` resource. Then apply Terraform with `enable_firewall_route = true` and `firewall_private_ip` set to the firewall's reported private IP. Deploy the sample policy and attachment only after verifying AKS egress through the firewall.
+
+To verify both routing phases without creating Azure resources, run the mocked plans from the repository root with Terraform 1.7 or later (required only for provider mocking):
+
+```bash
+terraform -chdir=AKS-Azure-Firewall-Containers/terraform init -backend=false -input=false
+terraform -chdir=AKS-Azure-Firewall-Containers/terraform test -test-directory=offline-tests
+```
 
 ## Test egress
 
@@ -90,7 +105,8 @@ AKS-Azure-Firewall-Containers/
 │   ├── variables.tf
 │   ├── main.tf
 │   ├── outputs.tf
-│   └── terraform.tfvars.example
+│   ├── terraform.tfvars.example
+│   └── offline-tests/
 └── kubernetes-manifests/
     ├── security-policy.yaml
     └── test-pod.yaml
