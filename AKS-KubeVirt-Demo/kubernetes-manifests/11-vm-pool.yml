@@ -73,5 +73,18 @@ spec:
                 name: centos-pool-data
             - name: cloudinitdisk
               cloudInitNoCloud:
-                secretRef:
-                  name: centos-pool-cloud-init
+                userData: |-
+                  #cloud-config
+                  disable_root: true
+                  ssh_pwauth: false
+                  users:
+                    - name: centos
+                      groups: [wheel]
+                      shell: /bin/bash
+                  chpasswd:
+                    expire: false
+                    users:
+                      - name: centos
+                        # In a local copy, set a disposable password and change type to text.
+                        password: "!"
+                        type: hash

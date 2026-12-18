@@ -30,8 +30,7 @@ access to `quay.io` for CDI imports, and room for up to three guests requesting
 1 GiB each, plus launcher overhead. The pinned release serves
 `pool.kubevirt.io/v1beta1` without enabling a feature gate. This exercise needs
 CDI and the AKS `managed-csi` storage class. Three replicas request six Azure
-disks (90 GiB total); provisioned disks incur charges. Use an OpenSSL build
-that supports `passwd -6` to set the demo password and a matching `virtctl`
+disks (90 GiB total); provisioned disks incur charges. Use a matching `virtctl`
 to log in over the serial console. There is no guest network interface, SSH
 password login, or Service.
 
@@ -55,45 +54,36 @@ command if you did not deploy `fedora-pool`:
 kubectl -n kubevirt-vm-pool delete vmpool/fedora-pool --cascade=foreground
 ```
 
-If you already created `centos-pool` without the login Secret, don't assume
-cloud-init will rerun on its existing boot disks. For a fresh test on those
-VM names, back up anything you need first, then delete `centos-pool` the same
-way and redeploy. **Deleting the pool also deletes its persistent disks.**
+If `centos-pool` already exists, the commands below won't overwrite it.
+Cloud-init sets the password at first boot. To start fresh with this version,
+back up anything you need, then delete `centos-pool` the same way as the Fedora
+pool above. **Deleting the pool also deletes its persistent disks.**
 
-Create the namespace and set the demo password before applying the pool:
+Copy the manifest to a private temporary file:
 
 ```bash
-kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/10-vm-pool-namespace.yml
+pool_manifest=$(mktemp) &&
+  cp AKS-KubeVirt-Demo/kubernetes-manifests/11-vm-pool.yml "$pool_manifest" &&
+  printf 'Edit this copy: %s\n' "$pool_manifest"
 ```
 
-In a terminal, run the following and enter a disposable password at the
-OpenSSL prompt. Every replica uses that password for user `centos`. The
-command stores only a salted password hash in the namespace's cloud-init
-Secret. Do not reuse a real password or commit the Secret.
+In that copy, set `chpasswd.users[0].password` to a quoted disposable password
+and change `type: hash` to `type: text`. The checked-in `!` is a locked
+password hash. Every replica uses the password you set for `centos`.
+**Anyone who can read the pool or generated VM resources can see it.** Do not
+use a real or reused password, and do not commit the edited copy.
+
+In the same terminal, run:
 
 ```bash
-(
-  set -e
-  password_hash=$(openssl passwd -6)
-  kubectl -n kubevirt-vm-pool create secret generic centos-pool-cloud-init \
-    --from-file=userdata=/dev/stdin <<EOF
-#cloud-config
-disable_root: true
-ssh_pwauth: false
-users:
-  - name: centos
-    groups: [wheel]
-    shell: /bin/bash
-    lock_passwd: false
-    hashed_passwd: '${password_hash}'
-EOF
-)
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/10-vm-pool-namespace.yml &&
+  kubectl create -f - < "$pool_manifest" &&
+  rm -- "$pool_manifest"
 ```
 
-Apply the pool only after the Secret is created:
+Wait for the pool to be ready:
 
 ```bash
-kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/11-vm-pool.yml
 kubectl -n kubevirt-vm-pool wait --for=jsonpath='{.status.readyReplicas}'=2 \
   vmpool/centos-pool --timeout=15m
 kubectl -n kubevirt-vm-pool get vmpool,dv,pvc
@@ -115,10 +105,9 @@ virtctl console centos-pool-0 --namespace kubevirt-vm-pool
 ```
 
 Press Enter if the screen is blank. After cloud-init finishes on first boot,
-log in as `centos` with the password you entered. Run `whoami` to verify the
+log in as `centos` with the password you set. Run `whoami` to verify the
 login, then press `Ctrl+]` to disconnect. Your Kubernetes identity needs
-permission to access the console subresource. Updating the Secret does not
-rotate passwords on previously initialized boot disks.
+permission to access the console subresource.
 
 ## 2. Verify disks survive a guest restart
 
@@ -183,12 +172,13 @@ kubectl -n kubevirt-vm-pool get vmpool,vm,vmi,dv,pvc
 ```
 
 Expect one VM, one VMI and one pair of disks after garbage collection finishes.
-Reapplying the pool manifest sets the desired count back to two.
+Use `kubectl scale` again to change the replica count without changing the
+pool's cloud-init configuration.
 
 The following deletes the pool, its VMs, DataVolumes and PVCs, then the
-dedicated namespace and its cloud-init Secret. With the default `managed-csi`
-reclaim policy (`Delete`), the backing Azure disks are also deleted. It leaves
-AKS, KubeVirt and the other exercises in place:
+dedicated namespace. With the default `managed-csi` reclaim policy (`Delete`),
+the backing Azure disks are also deleted. It leaves AKS, KubeVirt and the
+other exercises in place:
 
 ```bash
 kubectl delete -f AKS-KubeVirt-Demo/kubernetes-manifests/11-vm-pool.yml --cascade=foreground
