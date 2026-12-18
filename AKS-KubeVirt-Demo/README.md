@@ -23,6 +23,7 @@ workloads can be managed through the same Kubernetes cluster. Key concepts:
 | --- | --- |
 | `VirtualMachine` (VM) | Declares the desired configuration and lifecycle of a virtual machine. |
 | `VirtualMachineInstance` (VMI) | Represents an individual VM instance and its runtime status. |
+| `VirtualMachinePool` | Maintains a desired number of VMs from a common template. |
 | `virt-operator` | Installs and manages KubeVirt components. |
 | `virt-api` and `virt-controller` | Expose the KubeVirt API and reconcile VM resources. |
 | `virt-handler` | Runs on nodes to manage VM instances and advertise virtualization devices. |
@@ -77,6 +78,7 @@ AKS-KubeVirt-Demo/
 ├── deploy-service-ssh.sh     # Deploy the SSH exercise to the existing cluster
 ├── cleanup-service-ssh.sh    # Remove only the SSH exercise
 ├── test-service-ssh.sh       # Run local tests without a cluster
+├── vm-pool.md                # Optional VirtualMachinePool walkthrough
 ├── kubernetes-manifests/
 │   ├── 01-vm-instence.yml         # Optional Fedora VM with an ephemeral disk
 │   ├── 02-vm-persistent-disks.yml # Optional Fedora VM with persistent disks
@@ -86,7 +88,9 @@ AKS-KubeVirt-Demo/
 │   ├── 06-ssh-namespace.yml       # Dedicated namespace for the SSH exercise
 │   ├── 07-ssh-cloud-init-secret.yml # Cloud-init Secret with a public-key placeholder
 │   ├── 08-ssh-vm.yml              # Fedora VM with key-only SSH
-│   └── 09-ssh-service.yml         # LoadBalancer template restricted by source IP
+│   ├── 09-ssh-service.yml         # LoadBalancer template restricted by source IP
+│   ├── 10-vm-pool-namespace.yml   # Dedicated namespace for the VM pool
+│   └── 11-vm-pool.yml             # Two CentOS Stream 9 VMs with per-VM persistent disks
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
@@ -524,7 +528,9 @@ For more detail, see the [KubeVirt instance types and preferences guide](https:/
 3. **Create your first VM:** follow [Deploy the first VM](#deploy-the-first-vm)
    or the upstream [virtual machine guide](https://kubevirt.io/user-guide/user_workloads/creating_vms/).
 4. **Reuse VM configurations:** try [custom instance types and preferences](#explore-custom-instance-types-and-preferences).
-5. **Explore storage, networking and migration:** review the relevant KubeVirt
+5. **Scale guest VMs:** follow the [VirtualMachinePool exercise](./vm-pool.md)
+   to scale replicas, inspect their persistent disks, and replace a deleted VM.
+6. **Explore storage, networking and migration:** review the relevant KubeVirt
    documentation and their prerequisites before creating resources. Additional
    disks, services or public IPs can incur charges.
 
