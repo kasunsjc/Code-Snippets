@@ -58,6 +58,9 @@ spec:
                 - name: datadisk
                   disk:
                     bus: virtio
+                - name: cloudinitdisk
+                  disk:
+                    bus: virtio
             resources:
               requests:
                 memory: 1Gi
@@ -68,3 +71,7 @@ spec:
             - name: datadisk
               dataVolume:
                 name: centos-pool-data
+            - name: cloudinitdisk
+              cloudInitNoCloud:
+                secretRef:
+                  name: centos-pool-cloud-init
