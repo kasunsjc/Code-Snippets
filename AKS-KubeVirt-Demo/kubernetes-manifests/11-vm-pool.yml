@@ -1,0 +1,35 @@
+apiVersion: pool.kubevirt.io/v1beta1
+kind: VirtualMachinePool
+metadata:
+  name: fedora-pool
+  namespace: kubevirt-vm-pool
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: fedora-pool
+  virtualMachineTemplate:
+    metadata:
+      labels:
+        app: fedora-pool
+    spec:
+      runStrategy: Always
+      template:
+        metadata:
+          labels:
+            app: fedora-pool
+        spec:
+          domain:
+            devices:
+              autoattachPodInterface: false
+              disks:
+                - name: containerdisk
+                  disk:
+                    bus: virtio
+            resources:
+              requests:
+                memory: 1Gi
+          volumes:
+            - name: containerdisk
+              containerDisk:
+                image: quay.io/containerdisks/fedora:45-1.4
