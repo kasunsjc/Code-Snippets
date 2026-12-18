@@ -90,7 +90,7 @@ AKS-KubeVirt-Demo/
 │   ├── 08-ssh-vm.yml              # Fedora VM with key-only SSH
 │   ├── 09-ssh-service.yml         # LoadBalancer template restricted by source IP
 │   ├── 10-vm-pool-namespace.yml   # Dedicated namespace for the VM pool
-│   └── 11-vm-pool.yml             # Two Fedora VMs managed by a VirtualMachinePool
+│   └── 11-vm-pool.yml             # Two pooled Fedora VMs with per-VM persistent disks
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
@@ -529,7 +529,7 @@ For more detail, see the [KubeVirt instance types and preferences guide](https:/
    or the upstream [virtual machine guide](https://kubevirt.io/user-guide/user_workloads/creating_vms/).
 4. **Reuse VM configurations:** try [custom instance types and preferences](#explore-custom-instance-types-and-preferences).
 5. **Scale guest VMs:** follow the [VirtualMachinePool exercise](./vm-pool.md)
-   to scale replicas and verify that the pool replaces a deleted VM.
+   to scale replicas, inspect their persistent disks, and replace a deleted VM.
 6. **Explore storage, networking and migration:** review the relevant KubeVirt
    documentation and their prerequisites before creating resources. Additional
    disks, services or public IPs can incur charges.

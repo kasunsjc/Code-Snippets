@@ -14,6 +14,34 @@ spec:
         app: fedora-pool
     spec:
       runStrategy: Always
+      dataVolumeTemplates:
+        - metadata:
+            name: fedora-pool-boot
+          spec:
+            source:
+              registry:
+                url: "docker://quay.io/containerdisks/fedora:45-1.4"
+            storage:
+              storageClassName: managed-csi
+              accessModes:
+                - ReadWriteOnce
+              volumeMode: Filesystem
+              resources:
+                requests:
+                  storage: 20Gi
+        - metadata:
+            name: fedora-pool-data
+          spec:
+            source:
+              blank: {}
+            storage:
+              storageClassName: managed-csi
+              accessModes:
+                - ReadWriteOnce
+              volumeMode: Filesystem
+              resources:
+                requests:
+                  storage: 10Gi
       template:
         metadata:
           labels:
@@ -23,13 +51,20 @@ spec:
             devices:
               autoattachPodInterface: false
               disks:
-                - name: containerdisk
+                - name: bootdisk
+                  bootOrder: 1
+                  disk:
+                    bus: virtio
+                - name: datadisk
                   disk:
                     bus: virtio
             resources:
               requests:
                 memory: 1Gi
           volumes:
-            - name: containerdisk
-              containerDisk:
-                image: quay.io/containerdisks/fedora:45-1.4
+            - name: bootdisk
+              dataVolume:
+                name: fedora-pool-boot
+            - name: datadisk
+              dataVolume:
+                name: fedora-pool-data
