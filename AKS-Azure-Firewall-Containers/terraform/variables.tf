@@ -94,7 +94,7 @@ variable "firewall_private_ip" {
   default     = ""
 
   validation {
-    condition     = !var.enable_firewall_route || can(cidrhost("${var.firewall_private_ip}/32", 0))
+    condition     = !var.enable_firewall_route || (can(cidrhost("${var.firewall_private_ip}/32", 0)) && !strcontains(var.firewall_private_ip, ":"))
     error_message = "Set firewall_private_ip to the private IPv4 address reported by the deployed AzureFirewall resource before enabling the firewall route."
   }
 }

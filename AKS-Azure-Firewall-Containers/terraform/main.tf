@@ -72,6 +72,21 @@ resource "azurerm_user_assigned_identity" "controller" {
   tags                = var.tags
 }
 
+# Gives AKS a stable control-plane identity before it is created.
+resource "azurerm_user_assigned_identity" "aks" {
+  name                = "afc-aks-identity"
+  location            = azurerm_resource_group.this.location
+  resource_group_name = azurerm_resource_group.this.name
+  tags                = var.tags
+}
+
+# Allows the AKS control-plane identity to attach and manage its custom subnet.
+resource "azurerm_role_assignment" "aks_network_contributor" {
+  scope                = azurerm_subnet.aks.id
+  role_definition_name = "Network Contributor"
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
+}
+
 # Allows the federated controller identity to manage firewall resources in this demo RG.
 resource "azurerm_role_assignment" "controller_network_contributor" {
   scope                = azurerm_resource_group.this.id
@@ -81,15 +96,15 @@ resource "azurerm_role_assignment" "controller_network_contributor" {
 
 # Creates the AKS cluster using custom VNet networking, OIDC, and workload identity.
 resource "azurerm_kubernetes_cluster" "this" {
-  name                = var.cluster_name
-  location            = azurerm_resource_group.this.location
-  resource_group_name = azurerm_resource_group.this.name
-  node_resource_group = local.node_resource_group_name
-  dns_prefix          = var.cluster_name
-  kubernetes_version  = var.kubernetes_version
-  oidc_issuer_enabled = true
+  name                      = var.cluster_name
+  location                  = azurerm_resource_group.this.location
+  resource_group_name       = azurerm_resource_group.this.name
+  node_resource_group       = local.node_resource_group_name
+  dns_prefix                = var.cluster_name
+  kubernetes_version        = var.kubernetes_version
+  oidc_issuer_enabled       = true
   workload_identity_enabled = true
-  tags                = var.tags
+  tags                      = var.tags
 
   default_node_pool {
     name                 = "system"
@@ -106,7 +121,8 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
 
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.aks.id]
   }
 
   network_profile {
@@ -118,13 +134,8 @@ resource "azurerm_kubernetes_cluster" "this" {
     service_cidr      = var.service_cidr
     dns_service_ip    = var.dns_service_ip
   }
-}
 
-# Grants the AKS control-plane identity permission to use its custom subnet.
-resource "azurerm_role_assignment" "aks_network_contributor" {
-  scope                = azurerm_subnet.aks.id
-  role_definition_name = "Network Contributor"
-  principal_id         = azurerm_kubernetes_cluster.this.identity[0].principal_id
+  depends_on = [azurerm_role_assignment.aks_network_contributor]
 }
 
 # Creates a route table but leaves it unassociated until the firewall is healthy.
@@ -152,7 +163,10 @@ resource "azurerm_subnet_route_table_association" "aks" {
   subnet_id      = azurerm_subnet.aks.id
   route_table_id = azurerm_route_table.firewall.id
 
-  depends_on = [azurerm_route.firewall_default]
+  depends_on = [
+    azurerm_kubernetes_cluster.this,
+    azurerm_route.firewall_default,
+  ]
 }
 
 # Lets the controller service account exchange its AKS token for the managed identity.
