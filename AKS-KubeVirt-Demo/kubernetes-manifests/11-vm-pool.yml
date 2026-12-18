@@ -1,26 +1,26 @@
 apiVersion: pool.kubevirt.io/v1beta1
 kind: VirtualMachinePool
 metadata:
-  name: fedora-pool
+  name: centos-pool
   namespace: kubevirt-vm-pool
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: fedora-pool
+      app: centos-pool
   virtualMachineTemplate:
     metadata:
       labels:
-        app: fedora-pool
+        app: centos-pool
     spec:
       runStrategy: Always
       dataVolumeTemplates:
         - metadata:
-            name: fedora-pool-boot
+            name: centos-pool-boot
           spec:
             source:
               registry:
-                url: "docker://quay.io/containerdisks/fedora:45-1.4"
+                url: "docker://quay.io/containerdisks/centos-stream:9-2612170209"
             storage:
               storageClassName: managed-csi
               accessModes:
@@ -30,7 +30,7 @@ spec:
                 requests:
                   storage: 20Gi
         - metadata:
-            name: fedora-pool-data
+            name: centos-pool-data
           spec:
             source:
               blank: {}
@@ -45,7 +45,7 @@ spec:
       template:
         metadata:
           labels:
-            app: fedora-pool
+            app: centos-pool
         spec:
           domain:
             devices:
@@ -64,7 +64,7 @@ spec:
           volumes:
             - name: bootdisk
               dataVolume:
-                name: fedora-pool-boot
+                name: centos-pool-boot
             - name: datadisk
               dataVolume:
-                name: fedora-pool-data
+                name: centos-pool-data

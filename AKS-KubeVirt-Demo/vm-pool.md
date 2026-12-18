@@ -1,8 +1,8 @@
 # KubeVirt VirtualMachinePool demo
 
 Use the existing [AKS KubeVirt environment](./README.md) to create two
-Fedora VMs with their own persistent disks, scale the pool, and watch it replace
-a deleted VM.
+CentOS Stream 9 VMs with their own persistent disks, scale the pool, and watch
+it replace a deleted VM.
 A `VirtualMachinePool` reconciles **guest VM replicas**, not AKS worker nodes:
 the pool owns `VirtualMachine` objects, and each VM's `runStrategy: Always`
 keeps a `VirtualMachineInstance` running in a `virt-launcher` pod.
@@ -15,11 +15,11 @@ The [pool manifest](./kubernetes-manifests/11-vm-pool.yml) defines:
 | `spec.selector` | Matches the labels on the VM template so the pool can identify its VMs. |
 | `spec.virtualMachineTemplate` | Defines each VM, including its labels and run strategy. |
 | `spec.virtualMachineTemplate.spec.template` | Defines the running instance, including its disks and memory. Its labels also identify the launcher pods. |
-| `spec.virtualMachineTemplate.spec.dataVolumeTemplates` | Creates a 20 GiB Fedora boot disk and a blank 10 GiB data disk for each VM. |
+| `spec.virtualMachineTemplate.spec.dataVolumeTemplates` | Creates a 20 GiB CentOS Stream 9 boot disk and a blank 10 GiB data disk for each VM. |
 
 KubeVirt appends the VM index to each DataVolume name and updates the VM's
-volume references to match. For example, `fedora-pool-0` uses the DataVolumes
-and PVCs `fedora-pool-boot-0` and `fedora-pool-data-0`; replica `1` gets its own
+volume references to match. For example, `centos-pool-0` uses the DataVolumes
+and PVCs `centos-pool-boot-0` and `centos-pool-data-0`; replica `1` gets its own
 pair. The data disk is unformatted inside the guest. Both disks use
 `ReadWriteOnce` Azure Disk storage, not shared storage for live migration.
 
@@ -44,9 +44,10 @@ kubectl get storageclass managed-csi
 ```
 
 Reserve `kubevirt-vm-pool` for this exercise; do not reuse a namespace that
-contains other workloads. If you already ran the earlier container-disk
-version, save anything you need from it, then delete that disposable pool
-before applying the new manifest. This does not migrate the old guest data:
+contains other workloads. If you already deployed the Fedora version, back up
+any data you need, then delete the old pool before applying the CentOS
+manifest. **This deletes the old VMs and any disks owned by them.** Skip this
+command if you did not deploy `fedora-pool`:
 
 ```bash
 kubectl -n kubevirt-vm-pool delete vmpool/fedora-pool --cascade=foreground
@@ -58,13 +59,13 @@ Apply only these two files:
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/10-vm-pool-namespace.yml
 kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/11-vm-pool.yml
 kubectl -n kubevirt-vm-pool wait --for=jsonpath='{.status.readyReplicas}'=2 \
-  vmpool/fedora-pool --timeout=15m
+  vmpool/centos-pool --timeout=15m
 kubectl -n kubevirt-vm-pool get vmpool,dv,pvc
-kubectl -n kubevirt-vm-pool get vm,vmi,pod -l app=fedora-pool
+kubectl -n kubevirt-vm-pool get vm,vmi,pod -l app=centos-pool
 ```
 
 Expect `DESIRED`, `CURRENT`, and `READY` to show `2`, with VMs
-`fedora-pool-0` and `fedora-pool-1`, four successful DataVolumes, and four
+`centos-pool-0` and `centos-pool-1`, four successful DataVolumes, and four
 bound PVCs. The boot image import can take several minutes. PVCs may wait for
 scheduling because `managed-csi` uses `WaitForFirstConsumer`. If readiness
 times out, describe the affected DataVolume and PVC and check the namespace's
@@ -78,15 +79,15 @@ starts a new instance for the same VM and reuses both PVCs. Run this command
 before and after the restart to compare the instance and disk identities:
 
 ```bash
-kubectl -n kubevirt-vm-pool get vmi/fedora-pool-0 \
-  pvc/fedora-pool-boot-0 pvc/fedora-pool-data-0 \
+kubectl -n kubevirt-vm-pool get vmi/centos-pool-0 \
+  pvc/centos-pool-boot-0 pvc/centos-pool-data-0 \
   -o 'custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,PV:.spec.volumeName'
 ```
 
 ```bash
-kubectl -n kubevirt-vm-pool delete vmi fedora-pool-0
-kubectl -n kubevirt-vm-pool wait --for=create vmi/fedora-pool-0 --timeout=5m
-kubectl -n kubevirt-vm-pool wait --for=condition=Ready vmi/fedora-pool-0 --timeout=10m
+kubectl -n kubevirt-vm-pool delete vmi centos-pool-0
+kubectl -n kubevirt-vm-pool wait --for=create vmi/centos-pool-0 --timeout=5m
+kubectl -n kubevirt-vm-pool wait --for=condition=Ready vmi/centos-pool-0 --timeout=10m
 ```
 
 The VMI UID changes, while both PVC UIDs and their bound PV names stay the
@@ -95,23 +96,23 @@ same. This verifies disk reuse without logging into the guest.
 ## 3. Scale out and verify replacement
 
 ```bash
-kubectl -n kubevirt-vm-pool scale vmpool/fedora-pool --replicas=3
+kubectl -n kubevirt-vm-pool scale vmpool/centos-pool --replicas=3
 kubectl -n kubevirt-vm-pool wait --for=jsonpath='{.status.readyReplicas}'=3 \
-  vmpool/fedora-pool --timeout=15m
+  vmpool/centos-pool --timeout=15m
 kubectl -n kubevirt-vm-pool get vmpool,vm,dv,pvc
 ```
 
-Expect `fedora-pool-2` and its own pair of disks. To see the pool replace a
+Expect `centos-pool-2` and its own pair of disks. To see the pool replace a
 VM, delete one **disposable VM**, not its VMI. **This deletes its disks and
 data.** Compare the VM UID before and after deletion:
 
 ```bash
-kubectl -n kubevirt-vm-pool get vm fedora-pool-0 \
+kubectl -n kubevirt-vm-pool get vm centos-pool-0 \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
-kubectl -n kubevirt-vm-pool delete vm fedora-pool-0 --cascade=foreground
-kubectl -n kubevirt-vm-pool wait --for=create vm/fedora-pool-0 --timeout=5m
-kubectl -n kubevirt-vm-pool wait --for=condition=Ready vm/fedora-pool-0 --timeout=15m
-kubectl -n kubevirt-vm-pool get vm fedora-pool-0 \
+kubectl -n kubevirt-vm-pool delete vm centos-pool-0 --cascade=foreground
+kubectl -n kubevirt-vm-pool wait --for=create vm/centos-pool-0 --timeout=5m
+kubectl -n kubevirt-vm-pool wait --for=condition=Ready vm/centos-pool-0 --timeout=15m
+kubectl -n kubevirt-vm-pool get vm centos-pool-0 \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
 kubectl -n kubevirt-vm-pool get vmpool
 ```
@@ -127,9 +128,9 @@ Scaling in deletes the removed VMs and their disks, not just their running
 instances. Do not store anything you need to keep on these replicas.
 
 ```bash
-kubectl -n kubevirt-vm-pool scale vmpool/fedora-pool --replicas=1
+kubectl -n kubevirt-vm-pool scale vmpool/centos-pool --replicas=1
 kubectl -n kubevirt-vm-pool wait --for=jsonpath='{.status.readyReplicas}'=1 \
-  vmpool/fedora-pool --timeout=10m
+  vmpool/centos-pool --timeout=10m
 kubectl -n kubevirt-vm-pool get vmpool,vm,vmi,dv,pvc
 ```
 

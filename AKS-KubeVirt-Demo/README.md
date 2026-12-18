@@ -90,7 +90,7 @@ AKS-KubeVirt-Demo/
 │   ├── 08-ssh-vm.yml              # Fedora VM with key-only SSH
 │   ├── 09-ssh-service.yml         # LoadBalancer template restricted by source IP
 │   ├── 10-vm-pool-namespace.yml   # Dedicated namespace for the VM pool
-│   └── 11-vm-pool.yml             # Two pooled Fedora VMs with per-VM persistent disks
+│   └── 11-vm-pool.yml             # Two CentOS Stream 9 VMs with per-VM persistent disks
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
