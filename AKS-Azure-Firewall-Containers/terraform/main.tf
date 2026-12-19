@@ -288,6 +288,11 @@ resource "azurerm_kubernetes_cluster" "this" {
     identity_ids = [azurerm_user_assigned_identity.aks.id]
   }
 
+  # Manual is the AKS default (no node auto-provisioning); stated explicitly for clarity.
+  node_provisioning_profile {
+    mode = "Manual"
+  }
+
   network_profile {
     network_plugin    = "azure"
     network_policy    = "azure"
@@ -315,10 +320,9 @@ resource "azurerm_kubernetes_cluster" "this" {
 }
 
 resource "azurerm_federated_identity_credential" "controller" {
-  name                = "afc-controller-federation"
-  resource_group_name = azurerm_resource_group.spoke.name
-  parent_id           = azurerm_user_assigned_identity.controller.id
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = azurerm_kubernetes_cluster.this.oidc_issuer_url
-  subject             = "system:serviceaccount:firewall-namespace:azurefirewall-controller-sa"
+  name                      = "afc-controller-federation"
+  user_assigned_identity_id = azurerm_user_assigned_identity.controller.id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = azurerm_kubernetes_cluster.this.oidc_issuer_url
+  subject                   = "system:serviceaccount:firewall-namespace:azurefirewall-controller-sa"
 }
