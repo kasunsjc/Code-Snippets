@@ -1,6 +1,8 @@
-resource_group_name = "rg-afc-demo"
-location            = "westcentralus"
-cluster_name        = "aks-afc-demo"
-node_vm_size        = "Standard_D4s_v5"
-node_count          = 2
-node_max_count      = 3
+location                  = "uksouth"
+hub_resource_group_name   = "rg-afc-hub"
+spoke_resource_group_name = "rg-afc-spoke"
+cluster_name              = "aks-afc-demo"
+firewall_sku_tier         = "Standard"
+node_vm_size              = "Standard_D4s_v5"
+node_count                = 2
+node_max_count            = 3

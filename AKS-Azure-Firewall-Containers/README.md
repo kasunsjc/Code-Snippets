@@ -1,94 +1,80 @@
-# Azure Firewall for Containers on AKS
+# Azure Firewall for Containers on AKS (hub-and-spoke)
 
-Provision a dedicated Azure network and AKS cluster, route pod egress through Azure Firewall, and enforce Kubernetes-managed firewall rules.
+Use Azure Firewall for Containers (preview) with an **existing, centrally managed Azure Firewall** in a hub network, the way most enterprise landing zones are built. The platform team owns the hub firewall and its base policy in Terraform. The application team manages pod-level egress rules as Kubernetes resources, and the controller translates them into a child Firewall Policy.
 
-## What this demo provisions
-
-The demo creates a dedicated resource group and virtual network for the evaluation. AKS uses Azure CNI with pod addresses from the custom VNet; Azure CNI Overlay is not used.
+## Architecture
 
 ```text
-Azure resource group
-├── VNet (10.224.0.0/12)
-│   ├── AKS subnet (10.224.0.0/16)
-│   │   └── AKS (Azure CNI, OIDC, workload identity)
-│   ├── AzureFirewallSubnet (10.225.0.0/26)
-│   └── AzureFirewallManagementSubnet (10.225.1.0/26)
-├── Firewall data-plane and management public IPs
-├── User-assigned identities and role assignments
-└── Firewall route table (associated only after firewall readiness)
+rg-afc-hub (platform team)                 rg-afc-spoke (application team)
+┌──────────────────────────────┐           ┌──────────────────────────────────┐
+│ vnet-afc-hub 10.0.0.0/16     │  peering  │ vnet-afc-spoke 10.224.0.0/12     │
+│ └─ AzureFirewallSubnet       │◄─────────►│ └─ snet-aks 10.224.0.0/16        │
+│    10.0.1.0/26               │           │    ├─ route 0.0.0.0/0 → firewall │
+│    └─ afw-afc-hub (Standard) │◄──────────┼────┘                             │
+│       ├─ base policy (TF)    │   egress  │    └─ AKS (flat Azure CNI, UDR)  │
+│       └─ child policy (AFC)  │           │       └─ AFC controller (Helm)   │
+│ Log Analytics (firewall logs)│           │ Managed identities               │
+└──────────────────────────────┘           └──────────────────────────────────┘
 ```
 
-Terraform creates the Azure infrastructure and identity prerequisites. The deployment script installs the Azure Firewall Controller, creates the firewall through its Kubernetes `AzureFirewall` resource, waits for it to be ready, and only then associates the route table with the AKS subnet. It then attaches the sample security policy and test workload.
+- **Hub:** Azure Firewall (Standard by default), its public IP, a platform-owned base Firewall Policy, and a Log Analytics workspace receiving firewall rule logs.
+- **Spoke:** AKS with flat Azure CNI (pods get VNet IPs; Overlay isn't supported) and `outboundType: userDefinedRouting`. A route table sends `0.0.0.0/0` to the hub firewall's private IP, so the cluster has no public egress of its own from the first node boot.
+- **Base policy:** Terraform creates the same rules the controller would create for a managed firewall: TCP 443 to the `AzureKubernetesService` service tag, HTTPS to the `AzureKubernetesService` FQDN tag, and HTTPS to `*.afc.azure.com`. The [preview guide](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers) requires these when you bring your own firewall, because the controller never modifies a supplied base policy.
+- **Child policy:** When the `SecurityPolicyAttachment` references the firewall by Azure resource ID, the controller creates a child policy inheriting from the base policy and associates it with the firewall. Terraform ignores the firewall's policy association so it doesn't revert this.
+- **RBAC:** The AKS identity has `Network Contributor` on the spoke VNet and route table. The controller identity has `Network Contributor` on the hub resource group (to manage the child policy and firewall association) and the spoke VNet (to resolve the workload subnet).
 
-> **Cost and preview warning:** This deploys AKS and a controller-managed Azure Firewall (Premium by default in the [current preview guide](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers#preview-limitations)), which incur ongoing Azure charges. It is for an isolated evaluation environment, not production. Delete the deployment when finished.
+> **Preview and cost warning:** This deploys AKS, Azure Firewall, and Log Analytics, which incur ongoing charges. In the preview, each AKS cluster supports one firewall and **each firewall supports only one cluster**, so a shared hub firewall serving several spokes isn't possible yet. A Standard firewall supports label-based rules. Premium-only IDPS, TLS inspection, and URL filtering require `firewall_sku_tier = "Premium"`. Use an isolated subscription and delete the deployment when finished.
 
 ## Prerequisites
 
-- An Azure subscription with access to Azure Firewall for Containers public preview and a supported region. Check the [official deployment guide](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers) for current regions and preview availability.
+- An Azure subscription with access to Azure Firewall for Containers public preview in a [supported region](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers#prerequisites). The default is `uksouth`.
 - Azure CLI (`az login` completed), Terraform 1.6+, `kubectl`, Helm 3, and Bash 3.2 or later (including macOS system Bash).
-- Permissions to create AKS, networking and managed identity resources, and assign `Network Contributor` on the dedicated VNet for AKS and on the demo resource group for the firewall controller.
+- Permissions to create resource groups, networking, AKS, Azure Firewall, Log Analytics, managed identities, and role assignments (for example Owner, or Contributor plus Role Based Access Control Administrator).
 - Capacity and quota for `Standard_D4s_v5` or another supported [AKS system node pool size](https://learn.microsoft.com/azure/aks/use-system-pools#system-and-user-node-pools) with at least 4 vCPUs and 4 GB of memory.
 
 ## Deploy everything
 
-Set the preview subscription explicitly so that AzureRM and Azure CLI use the same subscription. Use this same subscription when cleaning up:
+Set the preview subscription explicitly so that AzureRM and Azure CLI use the same subscription. Use the same subscription when cleaning up:
 
 ```bash
 export ARM_SUBSCRIPTION_ID='<preview-subscription-id>'
 az account set --subscription "$ARM_SUBSCRIPTION_ID"
 ```
 
-Optionally customize the defaults in Terraform variables. Copy the example file to Terraform's ignored `terraform.tfvars` path and edit it:
+Optionally customize the defaults. Copy the example file to Terraform's ignored `terraform.tfvars` path and edit it:
 
 ```bash
 cp AKS-Azure-Firewall-Containers/terraform/terraform.tfvars.example \
   AKS-Azure-Firewall-Containers/terraform/terraform.tfvars
 ```
 
-Choose a supported region and a VM size available to your subscription. Then run from the repository root:
+Then run from the repository root:
 
 ```bash
 ./AKS-Azure-Firewall-Containers/deploy.sh
 ```
 
-If you started a deployment from an earlier revision, inspect `terraform plan` before rerunning. The corrected configuration changes the AKS VM size, network permissions, and default subnet outbound access. If the plan would disrupt an existing deployment, clean it up with the revision that created it before redeploying.
+The script:
 
-The script first creates the network and identity role assignments, pauses for Azure RBAC propagation, then creates the AKS cluster and other infrastructure. It installs the pinned controller chart, provisions the firewall, and applies the subnet route only after the firewall reports `Deployment` reason `Ready`. Initial provisioning can take a while, especially while AKS and Azure Firewall are created. The controller-managed base policy allows required AKS outbound connectivity and HTTPS to `*.afc.azure.com`; if you supply a custom base policy instead, configure equivalent AKS rules before routing. Do not manually attach the policy before the route is configured: the first attachment disables pod SNAT, and missing routing can interrupt pod egress.
+1. Creates the identities and role assignments, then pauses 90 seconds for Azure RBAC propagation.
+2. Applies the hub (firewall, base policy, logs), the spoke VNet, peering, UDR, and the AKS cluster. AKS is created only after the route, peering, and base policy rules exist, because node bootstrap traffic already goes through the hub firewall.
+3. Installs the pinned Azure Firewall Controller chart with workload identity.
+4. Applies the sample `SecurityPolicy`, a test pod, and a `SecurityPolicyAttachment` whose `firewallRef.id` is the hub firewall's resource ID. It waits for the attachment's `Deployment` condition reason to be `Ready`.
 
-The subnets disable Azure's implicit outbound access. AKS uses its Standard Load Balancer for bootstrap egress while the firewall route is disabled. The script's second Terraform apply routes subnet egress through the firewall using the private IPv4 address reported by the controller; it does not change the AKS outbound type. On repeated deployments it retains the existing association rather than detaching a live route.
+Routing is already in place before the first attachment, which matters because the attachment turns off pod SNAT so the firewall sees pod source IPs.
 
-To run Terraform manually, first provision the infrastructure with `enable_firewall_route = false`, install the controller, and create/wait for the `AzureFirewall` resource. Then apply Terraform with `enable_firewall_route = true` and `firewall_private_ip` set to the firewall's reported private IP. Deploy the sample policy and attachment only after verifying AKS egress through the firewall.
+> **Upgrading from the earlier single-VNet revision:** That revision used a controller-provisioned firewall and different Terraform resource addresses. Run its `cleanup.sh` (or otherwise destroy that deployment and remove its local state) before deploying this version. Don't apply this configuration over the old state.
 
-To verify both routing phases without creating Azure resources, run the mocked plans from the repository root with Terraform 1.7 or later (required only for provider mocking):
+To verify the hub-spoke routing without creating Azure resources, run the mocked test from the repository root with Terraform 1.7 or later (required only for provider mocking):
 
 ```bash
 terraform -chdir=AKS-Azure-Firewall-Containers/terraform init -backend=false -input=false
 terraform -chdir=AKS-Azure-Firewall-Containers/terraform test -test-directory=offline-tests
 ```
 
-### Troubleshoot a VNet 404 during bootstrap
-
-- `listing role definitions`: Rerun the updated deployment script with the same subscription and Terraform state. It uses the built-in `Network Contributor` role ID directly, avoiding the lookup at the new VNet's scope.
-- `waiting for provisioning state of Virtual Network`: Check the VNet in Azure before rerunning the script. The Azure write can succeed even if the provider's follow-up read returned 404. If the VNet is `Succeeded`, matches the intended configuration, and the Terraform plan shows it as **tainted**, clear that marker and review the plan again:
-
-  ```bash
-  az network vnet show --subscription "$ARM_SUBSCRIPTION_ID" \
-    --resource-group rg-afc-demo --name afc-vnet \
-    --query '{state:provisioningState,location:location,addressSpace:addressSpace.addressPrefixes}'
-  ```
-
-  Use your configured resource group and VNet names if you changed the defaults. From the demo folder, run:
-
-  ```bash
-  terraform -chdir=terraform untaint azurerm_virtual_network.this
-  terraform -chdir=terraform plan
-  ```
-
-  Only resume deployment once the plan no longer proposes an unintended replacement and the region is supported by the [preview](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers#prerequisites). If you need to change regions, use a fresh state and distinct resource group and cluster names rather than changing `location` in a partially deployed demo.
-
 ## Test egress
 
-Wait for the policy attachment and test pod to be ready. From the repository root:
+Wait for the policy attachment and test pod to be ready. Then run:
 
 ```bash
 kubectl exec developer-pod -- \
@@ -101,7 +87,16 @@ kubectl exec developer-pod -- \
   curl --connect-timeout 10 --max-time 30 https://www.bing.com
 ```
 
-The policy allows HTTPS to Microsoft and Google subdomains for pods labeled `role=developer`; the Bing request should be denied by the sample application rules. A connection error alone does not confirm which firewall rule handled traffic. Allow time for policy convergence and review Azure Firewall logs if results differ.
+The policy allows HTTPS to Microsoft and Google subdomains for pods labeled `role=developer`, and the Bing request should be denied. Rule changes can take a few minutes to converge. A connection error alone doesn't prove which rule handled the traffic. Check the hub firewall logs in Log Analytics (`AZFWApplicationRule` table):
+
+```kusto
+AZFWApplicationRule
+| where TimeGenerated > ago(30m)
+| project TimeGenerated, SourceIp, Fqdn, Action, Policy, RuleCollection, Rule
+| order by TimeGenerated desc
+```
+
+The `SourceIp` should be the developer pod's IP, not a node IP.
 
 ## Clean up
 
@@ -111,7 +106,7 @@ From the repository root, run:
 ./AKS-Azure-Firewall-Containers/cleanup.sh
 ```
 
-After you confirm, cleanup removes the policy attachment and pauses 90 seconds for controller SNAT restoration, disables the AKS route, removes the policy/workload/firewall/controller, then runs `terraform destroy`. The pause is a fixed delay, not a check of the controller's SNAT state. Cleanup also removes local Terraform state and the `.terraform` provider cache. The entire dedicated resource group is deleted; do not customize the demo to point at shared resources unless you adapt cleanup first.
+After you confirm, cleanup deletes the policy attachment while the controller is still running, so the controller removes its child policy from the hub. It then removes the sample policy, test pod, and controller, runs `terraform destroy` for both resource groups, and removes local Terraform state and the `.terraform` provider cache. If `terraform destroy` reports that the base policy or hub resource group still contains a controller-created child policy, delete that child policy in the hub resource group and rerun the cleanup.
 
 ## Project structure
 
@@ -123,7 +118,7 @@ AKS-Azure-Firewall-Containers/
 ├── terraform/
 │   ├── versions.tf
 │   ├── variables.tf
-│   ├── main.tf
+│   ├── main.tf                 # hub (firewall, base policy, logs) and spoke (VNet, UDR, AKS)
 │   ├── outputs.tf
 │   ├── terraform.tfvars.example
 │   └── offline-tests/
