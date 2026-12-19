@@ -1,5 +1,9 @@
+data "azurerm_client_config" "current" {}
+
 locals {
   node_resource_group_name = "rg-${var.cluster_name}-nodes"
+  # Use the built-in ID so AzureRM does not list role definitions on the newly created VNet.
+  network_contributor_role_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/4d97b98b-1d4f-4787-a291-c67834d212e7"
 }
 
 # Provides the isolated scope for all infrastructure created by this demo.
@@ -85,18 +89,18 @@ resource "azurerm_user_assigned_identity" "aks" {
 
 # Authorizes the AKS control plane to manage networking in the dedicated BYO VNet.
 resource "azurerm_role_assignment" "aks_network_contributor" {
-  scope                = azurerm_virtual_network.this.id
-  role_definition_name = "Network Contributor"
-  principal_id         = azurerm_user_assigned_identity.aks.principal_id
-  principal_type       = "ServicePrincipal"
+  scope              = azurerm_virtual_network.this.id
+  role_definition_id = local.network_contributor_role_id
+  principal_id       = azurerm_user_assigned_identity.aks.principal_id
+  principal_type     = "ServicePrincipal"
 }
 
 # Allows the federated controller identity to manage firewall resources in this demo RG.
 resource "azurerm_role_assignment" "controller_network_contributor" {
-  scope                = azurerm_resource_group.this.id
-  role_definition_name = "Network Contributor"
-  principal_id         = azurerm_user_assigned_identity.controller.principal_id
-  principal_type       = "ServicePrincipal"
+  scope              = azurerm_resource_group.this.id
+  role_definition_id = local.network_contributor_role_id
+  principal_id       = azurerm_user_assigned_identity.controller.principal_id
+  principal_type     = "ServicePrincipal"
 }
 
 # Creates the AKS cluster using custom VNet networking, OIDC, and workload identity.
