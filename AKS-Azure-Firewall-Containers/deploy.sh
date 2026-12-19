@@ -26,23 +26,28 @@ az provider register --namespace Microsoft.Network --wait
 terraform -chdir="$TF_DIR" init -input=false
 
 # Preserve an existing route during repeat deployments; never detach a live firewall route.
-ROUTE_ARGS=()
+FIREWALL_PRIVATE_IP=""
 TF_STATE=""
 if [[ -f "$TF_DIR/terraform.tfstate" ]]; then
   TF_STATE=$(terraform -chdir="$TF_DIR" state list)
 fi
 if grep -Fqx 'azurerm_subnet_route_table_association.aks[0]' <<<"$TF_STATE"; then
   FIREWALL_PRIVATE_IP=$(terraform -chdir="$TF_DIR" output -raw firewall_private_ip)
-  ROUTE_ARGS=(
-    -var="enable_firewall_route=true"
-    -var="firewall_private_ip=$FIREWALL_PRIVATE_IP"
-  )
 fi
 
-# Bash 3.2 treats an empty array as unset under nounset.
+apply_terraform() {
+  if [[ -n "$FIREWALL_PRIVATE_IP" ]]; then
+    set -- \
+      -var="enable_firewall_route=true" \
+      -var="firewall_private_ip=$FIREWALL_PRIVATE_IP" \
+      "$@"
+  fi
+  terraform -chdir="$TF_DIR" apply -auto-approve "$@"
+}
+
 if ! grep -Fqx 'azurerm_kubernetes_cluster.this' <<<"$TF_STATE"; then
   echo "Preparing network and role assignments before creating AKS..."
-  terraform -chdir="$TF_DIR" apply -auto-approve ${ROUTE_ARGS[@]+"${ROUTE_ARGS[@]}"} \
+  apply_terraform \
     -target=azurerm_role_assignment.aks_network_contributor \
     -target=azurerm_role_assignment.controller_network_contributor
   echo "Allowing Azure role assignments to propagate before cluster creation..."
@@ -50,7 +55,7 @@ if ! grep -Fqx 'azurerm_kubernetes_cluster.this' <<<"$TF_STATE"; then
 fi
 
 echo "Provisioning the VNet, AKS cluster, firewall prerequisites, and identity..."
-terraform -chdir="$TF_DIR" apply -auto-approve ${ROUTE_ARGS[@]+"${ROUTE_ARGS[@]}"}
+apply_terraform
 
 RESOURCE_GROUP=$(terraform -chdir="$TF_DIR" output -raw resource_group_name)
 CLUSTER_NAME=$(terraform -chdir="$TF_DIR" output -raw cluster_name)
