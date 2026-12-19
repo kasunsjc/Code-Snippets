@@ -39,9 +39,10 @@ if grep -Fqx 'azurerm_subnet_route_table_association.aks[0]' <<<"$TF_STATE"; the
   )
 fi
 
+# Bash 3.2 treats an empty array as unset under nounset.
 if ! grep -Fqx 'azurerm_kubernetes_cluster.this' <<<"$TF_STATE"; then
   echo "Preparing network and role assignments before creating AKS..."
-  terraform -chdir="$TF_DIR" apply -auto-approve "${ROUTE_ARGS[@]}" \
+  terraform -chdir="$TF_DIR" apply -auto-approve ${ROUTE_ARGS[@]+"${ROUTE_ARGS[@]}"} \
     -target=azurerm_role_assignment.aks_network_contributor \
     -target=azurerm_role_assignment.controller_network_contributor
   echo "Allowing Azure role assignments to propagate before cluster creation..."
@@ -49,7 +50,7 @@ if ! grep -Fqx 'azurerm_kubernetes_cluster.this' <<<"$TF_STATE"; then
 fi
 
 echo "Provisioning the VNet, AKS cluster, firewall prerequisites, and identity..."
-terraform -chdir="$TF_DIR" apply -auto-approve "${ROUTE_ARGS[@]}"
+terraform -chdir="$TF_DIR" apply -auto-approve ${ROUTE_ARGS[@]+"${ROUTE_ARGS[@]}"}
 
 RESOURCE_GROUP=$(terraform -chdir="$TF_DIR" output -raw resource_group_name)
 CLUSTER_NAME=$(terraform -chdir="$TF_DIR" output -raw cluster_name)

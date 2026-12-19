@@ -25,7 +25,7 @@ Terraform creates the Azure infrastructure and identity prerequisites. The deplo
 ## Prerequisites
 
 - An Azure subscription with access to Azure Firewall for Containers public preview and a supported region. Check the [official deployment guide](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers) for current regions and preview availability.
-- Azure CLI (`az login` completed), Terraform 1.6+, `kubectl`, Helm 3, and Bash.
+- Azure CLI (`az login` completed), Terraform 1.6+, `kubectl`, Helm 3, and Bash 3.2 or later (including macOS system Bash).
 - Permissions to create AKS, networking and managed identity resources, and assign `Network Contributor` on the dedicated VNet for AKS and on the demo resource group for the firewall controller.
 - Capacity and quota for `Standard_D4s_v5` or another supported [AKS system node pool size](https://learn.microsoft.com/azure/aks/use-system-pools#system-and-user-node-pools) with at least 4 vCPUs and 4 GB of memory.
 
