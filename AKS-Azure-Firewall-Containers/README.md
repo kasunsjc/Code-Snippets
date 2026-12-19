@@ -55,8 +55,6 @@ If you started a deployment from an earlier revision, inspect `terraform plan` b
 
 The script first creates the network and identity role assignments, pauses for Azure RBAC propagation, then creates the AKS cluster and other infrastructure. It installs the pinned controller chart, provisions the firewall, and applies the subnet route only after the firewall reports `Deployment` reason `Ready`. Initial provisioning can take a while, especially while AKS and Azure Firewall are created. The controller-managed base policy allows required AKS outbound connectivity and HTTPS to `*.afc.azure.com`; if you supply a custom base policy instead, configure equivalent AKS rules before routing. Do not manually attach the policy before the route is configured: the first attachment disables pod SNAT, and missing routing can interrupt pod egress.
 
-If an earlier run stopped during bootstrap with `listing role definitions: ... ResourceNotFound` for the VNet, rerun the updated script in the same subscription with the existing Terraform state. Terraform now uses the built-in `Network Contributor` role ID directly, avoiding the lookup at the new VNet's scope.
-
 The subnets disable Azure's implicit outbound access. AKS uses its Standard Load Balancer for bootstrap egress while the firewall route is disabled. The script's second Terraform apply routes subnet egress through the firewall using the private IPv4 address reported by the controller; it does not change the AKS outbound type. On repeated deployments it retains the existing association rather than detaching a live route.
 
 To run Terraform manually, first provision the infrastructure with `enable_firewall_route = false`, install the controller, and create/wait for the `AzureFirewall` resource. Then apply Terraform with `enable_firewall_route = true` and `firewall_private_ip` set to the firewall's reported private IP. Deploy the sample policy and attachment only after verifying AKS egress through the firewall.
@@ -67,6 +65,26 @@ To verify both routing phases without creating Azure resources, run the mocked p
 terraform -chdir=AKS-Azure-Firewall-Containers/terraform init -backend=false -input=false
 terraform -chdir=AKS-Azure-Firewall-Containers/terraform test -test-directory=offline-tests
 ```
+
+### Troubleshoot a VNet 404 during bootstrap
+
+- `listing role definitions`: Rerun the updated deployment script with the same subscription and Terraform state. It uses the built-in `Network Contributor` role ID directly, avoiding the lookup at the new VNet's scope.
+- `waiting for provisioning state of Virtual Network`: Check the VNet in Azure before rerunning the script. The Azure write can succeed even if the provider's follow-up read returned 404. If the VNet is `Succeeded`, matches the intended configuration, and the Terraform plan shows it as **tainted**, clear that marker and review the plan again:
+
+  ```bash
+  az network vnet show --subscription "$ARM_SUBSCRIPTION_ID" \
+    --resource-group rg-afc-demo --name afc-vnet \
+    --query '{state:provisioningState,location:location,addressSpace:addressSpace.addressPrefixes}'
+  ```
+
+  Use your configured resource group and VNet names if you changed the defaults. From the demo folder, run:
+
+  ```bash
+  terraform -chdir=terraform untaint azurerm_virtual_network.this
+  terraform -chdir=terraform plan
+  ```
+
+  Only resume deployment once the plan no longer proposes an unintended replacement and the region is supported by the [preview](https://learn.microsoft.com/azure/firewall/deploy-firewall-for-containers#prerequisites). If you need to change regions, use a fresh state and distinct resource group and cluster names rather than changing `location` in a partially deployed demo.
 
 ## Test egress
 
