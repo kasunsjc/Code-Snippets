@@ -36,7 +36,7 @@ if [[ -n "$SPOKE_RESOURCE_GROUP" && -n "$CLUSTER_NAME" ]] &&
     fi
   done
 
-  if az aks show --resource-group "$SPOKE_RESOURCE_GROUP" --name "$CLUSTER_NAME" >/dev/null 2>&1; then
+  if AKS_LOOKUP_ERROR=$(az aks show --resource-group "$SPOKE_RESOURCE_GROUP" --name "$CLUSTER_NAME" 2>&1 >/dev/null); then
     az aks get-credentials \
       --resource-group "$SPOKE_RESOURCE_GROUP" \
       --name "$CLUSTER_NAME" \
@@ -54,6 +54,17 @@ if [[ -n "$SPOKE_RESOURCE_GROUP" && -n "$CLUSTER_NAME" ]] &&
     fi
     kubectl delete pod/developer-pod --namespace "$DEMO_NAMESPACE" --ignore-not-found
     helm uninstall azfw-controller --namespace "$CONTROLLER_NAMESPACE" --ignore-not-found
+  else
+    case "$AKS_LOOKUP_ERROR" in
+      "ERROR: (ResourceNotFound)"* | "ERROR: (ResourceGroupNotFound)"*)
+        echo "AKS cluster or resource group no longer exists; skipping policy detachment." >&2
+        ;;
+      *)
+        echo "Unable to determine whether the AKS cluster exists; refusing to destroy infrastructure." >&2
+        echo "$AKS_LOOKUP_ERROR" >&2
+        exit 1
+        ;;
+    esac
   fi
 fi
 

@@ -210,7 +210,7 @@ From the repository root, run:
 ./AKS-Azure-Firewall-Containers/cleanup.sh
 ```
 
-After you confirm, cleanup deletes the policy attachment while the controller is still running, so the controller removes its child policy from the hub. It then removes the sample policy, test pod, and controller, runs `terraform destroy` for both resource groups, and removes local Terraform state and the `.terraform` provider cache. If `terraform destroy` reports that the base policy or hub resource group still contains a controller-created child policy, delete that child policy in the hub resource group and rerun the cleanup.
+After you confirm, cleanup deletes the policy attachment while the controller is still running, so the controller removes its child policy from the hub. It then removes the sample policy, test pod, and controller, runs `terraform destroy` for both resource groups, and removes local Terraform state and the `.terraform` provider cache. Cleanup skips detachment if Azure confirms that the cluster or its resource group no longer exists; other AKS lookup failures stop cleanup before destruction. If `terraform destroy` reports that the base policy or hub resource group still contains a controller-created child policy, delete that child policy in the hub resource group and rerun the cleanup.
 
 ## Project structure
 
