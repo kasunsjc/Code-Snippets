@@ -34,7 +34,7 @@ articles linked below.
 | 2 | [AKS-ACNS-Cilium-Terraform](./AKS-ACNS-Cilium-Terraform/) | Deep network traffic visibility and security on Azure Kubernetes Service using **Advanced Contain... | Kubernetes |
 | 3 | [AKS-AppGW-Containers](./AKS-AppGW-Containers/) | Deploy an AKS cluster using **Application Gateway for Containers** — the next generation of Azure... | Kubernetes |
 | 4 | [AKS-ArgoCD-Extension](./AKS-ArgoCD-Extension/) | End-to-end Terraform automation that deploys [Argo CD](https://argo-cd.readthedocs.io/) on Azure ... | Kubernetes |
-| 5 | [AKS-Azure-Firewall-Containers](./AKS-Azure-Firewall-Containers/) | Provision a dedicated Azure network and AKS cluster, route pod egress through Azure Firewall, and... | Kubernetes |
+| 5 | [AKS-Azure-Firewall-Containers](./AKS-Azure-Firewall-Containers/) | Use Azure Firewall for Containers (preview) with an **existing, centrally managed Azure Firewall*... | Kubernetes |
 | 6 | [AKS-Cilium-Hubble-Troubleshooting](./AKS-Cilium-Hubble-Troubleshooting/) | Troubleshoot AKS network issues with Cilium Hubble CLI and Hubble UI on Azure CNI powered by Cilium. | Kubernetes |
 | 7 | [AKS-Control-Plane-Metrics](./AKS-Control-Plane-Metrics/) | Enable AKS control plane metrics (API server, etcd, scheduler) and visualize them in Azure Manage... | Kubernetes |
 | 8 | [AKS-Desktop](./AKS-Desktop/) | This demo shows how **AKS Desktop** works and how to use **Azure Managed Projects** to deploy and... | Kubernetes |
@@ -72,7 +72,7 @@ articles linked below.
   - 📄 README: Yes | 📁 Files: 22
 - **[AKS-ArgoCD-Extension](./AKS-ArgoCD-Extension/)** — End-to-end Terraform automation that deploys [Argo CD](https://argo-cd.readthedocs.io/) on Azure Kubernetes Service (AKS) using the **`Microsoft.ArgoCD` cluster extension**, with Microsoft Entra ID single sign-on, group-based RBAC, TLS from Azure Key Vault, and automatic DNS via the App Routing add-on — all in a single `./deploy.sh` invocation.
   - 📄 README: Yes | 📁 Files: 25
-- **[AKS-Azure-Firewall-Containers](./AKS-Azure-Firewall-Containers/)** — Provision a dedicated Azure network and AKS cluster, route pod egress through Azure Firewall, and enforce Kubernetes-managed firewall rules.
+- **[AKS-Azure-Firewall-Containers](./AKS-Azure-Firewall-Containers/)** — Use Azure Firewall for Containers (preview) with an **existing, centrally managed Azure Firewall** in a hub network, the way most enterprise landing zones are built. The platform team owns the hub firewall and its base policy in Terraform. The application team manages pod-level egress rules as Kubernetes resources, and the controller translates them into a child Firewall Policy.
   - 📄 README: Yes | 📁 Files: 13
 - **[AKS-Cilium-Hubble-Troubleshooting](./AKS-Cilium-Hubble-Troubleshooting/)** — Troubleshoot AKS network issues with Cilium Hubble CLI and Hubble UI on Azure CNI powered by Cilium.
   - 📄 README: Yes | 📁 Files: 16
