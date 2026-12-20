@@ -4,17 +4,40 @@ Use Azure Firewall for Containers (preview) with an **existing, centrally manage
 
 ## Architecture
 
-```text
-rg-afc-hub (platform team)                 rg-afc-spoke (application team)
-┌──────────────────────────────┐           ┌──────────────────────────────────┐
-│ vnet-afc-hub 10.0.0.0/16     │  peering  │ vnet-afc-spoke 10.224.0.0/12     │
-│ └─ AzureFirewallSubnet       │◄─────────►│ └─ snet-aks 10.224.0.0/16        │
-│    10.0.1.0/26               │           │    ├─ route 0.0.0.0/0 → firewall │
-│    └─ afw-afc-hub (Standard) │◄──────────┼────┘                             │
-│       ├─ base policy (TF)    │   egress  │    └─ AKS (flat Azure CNI, UDR)  │
-│       └─ child policy (AFC)  │           │       └─ AFC controller (Helm)   │
-│ Log Analytics (firewall logs)│           │ Managed identities               │
-└──────────────────────────────┘           └──────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph spoke["rg-afc-spoke (application team)"]
+        crd["SecurityPolicy +<br/>SecurityPolicyAttachment (CRDs)"]
+        rt["Route table<br/>0.0.0.0/0 → firewall private IP"]
+        subgraph spokevnet["vnet-afc-spoke 10.224.0.0/12"]
+            subgraph akssubnet["snet-aks 10.224.0.0/16 — AKS (flat Azure CNI, outboundType UDR)"]
+                ctrl["AFC controller (Helm)"]
+                pod["developer-pod<br/>role=developer"]
+            end
+        end
+    end
+
+    subgraph hub["rg-afc-hub (platform team)"]
+        subgraph hubvnet["vnet-afc-hub 10.0.0.0/16"]
+            subgraph fwsubnet["AzureFirewallSubnet 10.0.1.0/26"]
+                fw["afw-afc-hub<br/>Azure Firewall (Standard)"]
+            end
+        end
+        base["Base policy (Terraform)<br/>AKS + *.afc.azure.com rules"]
+        child["Child policy<br/>(managed by AFC controller)"]
+        law["Log Analytics<br/>(firewall rule logs)"]
+    end
+
+    internet((Internet))
+
+    crd -->|reconciled by| ctrl
+    rt -.->|associated| akssubnet
+    ctrl -->|creates/updates| child
+    pod -->|egress via UDR + peering| fw
+    base -->|inherited by| child
+    child -->|applied to| fw
+    fw -->|diagnostics| law
+    fw --> internet
 ```
 
 - **Hub:** Azure Firewall (Standard by default), its public IP, a platform-owned base Firewall Policy, and a Log Analytics workspace receiving firewall rule logs.
