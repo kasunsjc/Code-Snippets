@@ -1,4 +1,4 @@
-# deploy.sh fills in the firewall and AKS subnet placeholders from Terraform outputs.
+# deploy.sh fills in the placeholders from Terraform outputs.
 apiVersion: firewall.networking.azure.io/v1alpha1
 kind: SecurityPolicyAttachment
 metadata:
