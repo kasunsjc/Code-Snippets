@@ -86,8 +86,6 @@ The script:
 
 Routing is already in place before the first attachment, which matters because the attachment turns off pod SNAT so the firewall sees pod source IPs.
 
-> **Upgrading from the earlier single-VNet revision:** That revision used a controller-provisioned firewall and different Terraform resource addresses. Run its `cleanup.sh` (or otherwise destroy that deployment and remove its local state) before deploying this version. Don't apply this configuration over the old state.
-
 To verify the hub-spoke routing without creating Azure resources, run the mocked test from the repository root with Terraform 1.7 or later (required only for provider mocking):
 
 ```bash
