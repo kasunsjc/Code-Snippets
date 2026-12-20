@@ -1,0 +1,14 @@
+# deploy.sh fills in the firewall and AKS subnet placeholders from Terraform outputs.
+apiVersion: firewall.networking.azure.io/v1alpha1
+kind: SecurityPolicyAttachment
+metadata:
+  name: afc-demo-attachment
+  namespace: default
+spec:
+  securityPolicyRefs:
+    - name: afc-demo-policy
+      namespace: default
+  firewallRef:
+    id: ${FIREWALL_ID}
+  aksWorkloadSubnets:
+    - ${AKS_SUBNET_ID}

@@ -82,7 +82,7 @@ The script:
 1. Creates the identities and role assignments, then pauses 90 seconds for Azure RBAC propagation.
 2. Applies the hub (firewall, base policy, logs), the spoke VNet, peering, UDR, and the AKS cluster. AKS is created only after the route, peering, and base policy rules exist, because node bootstrap traffic already goes through the hub firewall.
 3. Installs the pinned Azure Firewall Controller chart with workload identity.
-4. Applies the sample `SecurityPolicy`, a test pod, and a `SecurityPolicyAttachment` whose `firewallRef.id` is the hub firewall's resource ID. It waits for the attachment's `Deployment` condition reason to be `Ready`.
+4. Applies the manifests in `kubernetes-manifests/`: the sample `SecurityPolicy`, a test pod, and a `SecurityPolicyAttachment`. Before applying the attachment, it fills in `firewallRef.id` (the hub firewall's resource ID) and the AKS subnet ID from Terraform outputs. It waits for the attachment's `Deployment` condition reason to be `Ready`.
 
 Routing is already in place before the first attachment, which matters because the attachment turns off pod SNAT so the firewall sees pod source IPs.
 
@@ -97,29 +97,112 @@ terraform -chdir=AKS-Azure-Firewall-Containers/terraform test -test-directory=of
 
 ## Test egress
 
-Wait for the policy attachment and test pod to be ready. Then run:
+The outputs below come from a test run in `uksouth`. Names, IP addresses, ages, timestamps, and the child policy suffix will differ in your deployment.
+
+### 1. Check the controller objects
 
 ```bash
-kubectl exec developer-pod -- \
-  curl --connect-timeout 10 --max-time 30 https://www.microsoft.com
-
-kubectl exec developer-pod -- \
-  curl --connect-timeout 10 --max-time 30 https://www.google.com
-
-kubectl exec developer-pod -- \
-  curl --connect-timeout 10 --max-time 30 https://www.bing.com
+kubectl get securitypolicy,securitypolicyattachment
+kubectl get pod developer-pod -o wide
 ```
 
-The policy allows HTTPS to Microsoft and Google subdomains for pods labeled `role=developer`, and the Bing request should be denied. Rule changes can take a few minutes to converge. A connection error alone doesn't prove which rule handled the traffic. Check the hub firewall logs in Log Analytics (`AZFWApplicationRule` table):
+Expected output:
+
+```text
+NAME                                                          PROGRAMMED   AGE
+securitypolicy.firewall.networking.azure.io/afc-demo-policy   True         12m
+
+NAME                                                                        DEPLOYMENT   AGE
+securitypolicyattachment.firewall.networking.azure.io/afc-demo-attachment   True         12m
+
+NAME            READY   STATUS    RESTARTS   AGE   IP            NODE                             NOMINATED NODE   READINESS GATES
+developer-pod   1/1     Running   0          12m   10.224.0.32   aks-system-37821182-vmss000001   <none>           <none>
+```
+
+The pod IP comes from the spoke subnet because the cluster uses flat Azure CNI.
+
+### 2. Confirm the controller attached a child policy to the hub firewall
+
+```bash
+az network firewall policy list --resource-group rg-afc-hub \
+  --query "[].{name:name, basePolicy:basePolicy.id}" --output table
+az network firewall show --resource-group rg-afc-hub --name afw-afc-hub \
+  --query firewallPolicy.id --output tsv
+```
+
+Expected output (subscription ID shortened):
+
+```text
+Name                      BasePolicy
+------------------------  -----------------------------------------------------------------------------------------------------------
+afwp-afw-afc-hub-base
+azfw-aks-policy-e82815bd  /subscriptions/<sub-id>/resourceGroups/rg-afc-hub/providers/Microsoft.Network/firewallPolicies/afwp-afw-afc-hub-base
+/subscriptions/<sub-id>/resourceGroups/rg-afc-hub/providers/Microsoft.Network/firewallPolicies/azfw-aks-policy-e82815bd
+```
+
+The controller-created `azfw-aks-policy-*` policy inherits from the Terraform base policy and is now the firewall's active policy.
+
+### 3. Test egress from the pod
+
+```bash
+for url in https://www.microsoft.com https://www.google.com https://www.bing.com; do
+  echo "== $url"
+  kubectl exec developer-pod -- curl -sS -o /dev/null -w '%{http_code}\n' \
+    --connect-timeout 10 --max-time 30 "$url"
+done
+```
+
+Expected output:
+
+```text
+== https://www.microsoft.com
+200
+== https://www.google.com
+200
+== https://www.bing.com
+curl: (35) TLS connect error: error:00000000:lib(0)::reason(0)
+000
+command terminated with exit code 35
+```
+
+The policy allows HTTPS to Microsoft and Google subdomains for pods labeled `role=developer`. Bing isn't allowed, so the firewall resets the TLS handshake. Rule changes can take a few minutes to converge.
+
+### 4. Check the firewall logs
+
+A connection error alone doesn't prove which rule handled the traffic. Run this query in the `log-afw-afc-hub` Log Analytics workspace. Logs typically arrive within a few minutes:
 
 ```kusto
 AZFWApplicationRule
 | where TimeGenerated > ago(30m)
+| where Fqdn in ("www.microsoft.com", "www.google.com", "www.bing.com")
 | project TimeGenerated, SourceIp, Fqdn, Action, Policy, RuleCollection, Rule
 | order by TimeGenerated desc
 ```
 
-The `SourceIp` should be the developer pod's IP, not a node IP.
+Or from the CLI:
+
+```bash
+WORKSPACE_ID=$(az monitor log-analytics workspace show \
+  --resource-group rg-afc-hub --name log-afw-afc-hub --query customerId --output tsv)
+az monitor log-analytics query --workspace "$WORKSPACE_ID" --output table \
+  --analytics-query 'AZFWApplicationRule
+| where TimeGenerated > ago(30m)
+| where Fqdn in ("www.microsoft.com", "www.google.com", "www.bing.com")
+| project TimeGenerated, SourceIp, Fqdn, Action, Policy, RuleCollection, Rule
+| order by TimeGenerated desc'
+```
+
+Expected output:
+
+```text
+Action    Fqdn               Policy                    Rule                        RuleCollection            SourceIp     TableName      TimeGenerated
+--------  -----------------  ------------------------  --------------------------  ------------------------  -----------  -------------  ---------------------------
+Deny      www.bing.com                                                                                       10.224.0.32  PrimaryResult  2026-12-20T13:36:24.600666Z
+Allow     www.google.com     azfw-aks-policy-e82815bd  allow-microsoft-and-google  allowed-web-destinations  10.224.0.32  PrimaryResult  2026-12-20T13:36:24.15616Z
+Allow     www.microsoft.com  azfw-aks-policy-e82815bd  allow-microsoft-and-google  allowed-web-destinations  10.224.0.32  PrimaryResult  2026-12-20T13:36:23.686291Z
+```
+
+`SourceIp` is the developer pod's IP, not a node IP, because the attachment turns off pod SNAT. Allowed requests match the `allow-microsoft-and-google` rule in the controller's child policy. The Bing request has no matching rule, so the firewall's default deny applies and `Policy`/`Rule` are empty.
 
 ## Clean up
 
@@ -147,5 +230,6 @@ AKS-Azure-Firewall-Containers/
 │   └── offline-tests/
 └── kubernetes-manifests/
     ├── security-policy.yaml
+    ├── security-policy-attachment.yaml   # firewall/subnet IDs filled in by deploy.sh
     └── test-pod.yaml
 ```

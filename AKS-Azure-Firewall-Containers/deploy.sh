@@ -82,21 +82,12 @@ done
 echo "Attaching the security policy to the existing hub firewall..."
 kubectl apply -f "$SCRIPT_DIR/kubernetes-manifests/security-policy.yaml"
 kubectl apply -f "$SCRIPT_DIR/kubernetes-manifests/test-pod.yaml"
-kubectl apply -f - <<EOF
-apiVersion: firewall.networking.azure.io/v1alpha1
-kind: SecurityPolicyAttachment
-metadata:
-  name: afc-demo-attachment
-  namespace: ${DEMO_NAMESPACE}
-spec:
-  securityPolicyRefs:
-    - name: afc-demo-policy
-      namespace: ${DEMO_NAMESPACE}
-  firewallRef:
-    id: ${FIREWALL_ID}
-  aksWorkloadSubnets:
-    - ${AKS_SUBNET_ID}
-EOF
+# shellcheck disable=SC2016 # the placeholders are literal text in the manifest
+sed \
+  -e 's|${FIREWALL_ID}|'"$FIREWALL_ID"'|' \
+  -e 's|${AKS_SUBNET_ID}|'"$AKS_SUBNET_ID"'|' \
+  "$SCRIPT_DIR/kubernetes-manifests/security-policy-attachment.yaml" |
+  kubectl apply -f -
 
 kubectl wait \
   --for=jsonpath='{.status.conditions[?(@.type=="Deployment")].reason}'=Ready \
