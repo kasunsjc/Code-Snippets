@@ -143,10 +143,10 @@ kubectl exec -n kube-system ds/cilium -- cilium-dbg status | grep Encryption
 Expect a line similar to:
 
 ```text
-Encryption: Wireguard [cilium_wg0 (Pubkey: ..., Port: 51871, Peers: 2)]
+Encryption: Wireguard [cilium_wg0 (Pubkey: ..., Port: 51871, Peers: 1)]
 ```
 
-`Peers` should be greater than 0. If it isn't yet, wait briefly and retry.
+The default two-node cluster normally has one remote peer; the count varies with the node topology. `Peers` should be greater than 0. If it isn't yet, wait briefly and retry.
 
 ## 4. Repeat the capture
 
