@@ -14,7 +14,7 @@ This lab provisions its own Azure CNI Overlay AKS cluster with Cilium and ACNS s
 
 ## 1. Provision and verify the baseline
 
-From this demo folder, use a fresh Terraform state and the default names (`rg-aks-wireguard-demo`, `aks-wireguard-demo`). Do not reuse a state containing resources you need to keep. Terraform explicitly sets the AKS node resource group to `rg-aks-wireguard-demo-nodes`. ACNS security is enabled at cluster creation; WireGuard itself remains disabled for the baseline and is enabled in step 3.
+From the repository root, enter this demo folder and use a fresh Terraform state with the default names (`rg-aks-wireguard-demo`, `aks-wireguard-demo`). Do not reuse a state containing resources you need to keep. Terraform explicitly sets the AKS node resource group to `rg-aks-wireguard-demo-nodes`. ACNS security is enabled at cluster creation; WireGuard itself remains disabled for the baseline and is enabled in step 3.
 
 ```bash
 cd AKS-Cilium-WireGuard-Demo
@@ -35,7 +35,7 @@ kubectl get nodes -o wide
 Confirm `networkPlugin: azure`, `networkPluginMode: overlay`, `networkDataplane: cilium`, ACNS security enabled, at least two Ready nodes, and a supported version. Record the version and inspect `networkProfile.advancedNetworking.security.transitEncryption` in the output: it must indicate no encryption (None, or unset on a fresh cluster). If the configuration is already WireGuard, stop and use a fresh cluster; do not silently disable encryption on a shared cluster.
 
 ```bash
-kubectl apply -f AKS-Cilium-WireGuard-Demo/workload.yaml
+kubectl apply -f workload.yaml
 kubectl wait -n wireguard-demo --for=condition=Ready pod/server pod/client --timeout=180s
 kubectl get pods -n wireguard-demo -o wide
 

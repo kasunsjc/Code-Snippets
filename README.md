@@ -78,7 +78,7 @@ articles linked below.
 - **[AKS-Cilium-Hubble-Troubleshooting](./AKS-Cilium-Hubble-Troubleshooting/)** — Troubleshoot AKS network issues with Cilium Hubble CLI and Hubble UI on Azure CNI powered by Cilium.
   - 📄 README: Yes | 📁 Files: 16
 - **[AKS-Cilium-WireGuard-Demo](./AKS-Cilium-WireGuard-Demo/)** — Compare cross-node pod traffic before and after enabling AKS Cilium WireGuard encryption.
-  - 📄 README: Yes | 📁 Files: 2
+  - 📄 README: Yes | 📁 Files: 8
 - **[AKS-Control-Plane-Metrics](./AKS-Control-Plane-Metrics/)** — Enable AKS control plane metrics (API server, etcd, scheduler) and visualize them in Azure Managed Grafana.
   - 📄 README: Yes | 📁 Files: 10
 - **[AKS-Desktop](./AKS-Desktop/)** — This demo shows how **AKS Desktop** works and how to use **Azure Managed Projects** to deploy and manage applications. We use an **AKS Automatic** cluster because Managed Projects only work with AKS Automatic.
