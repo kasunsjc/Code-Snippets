@@ -71,19 +71,16 @@ az aks show -g "$RG" -n "$CLUSTER" -o table --query '{version:kubernetesVersion,
 Then record the pod and node addresses used by both captures:
 
 ```bash
-pod_endpoints() {
-  kubectl get pods -n wireguard-demo client server --sort-by=.metadata.name \
-    -o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{.status.podIP}{"\n"}{end}'
-}
-BASELINE_ENDPOINTS="$(pod_endpoints)"
-{
-  read -r CLIENT_NODE CLIENT_IP
-  read -r SERVER_NODE SERVER_IP
-} <<< "$BASELINE_ENDPOINTS"
-CLIENT_NODE_IP="$(kubectl get node "$CLIENT_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
-SERVER_NODE_IP="$(kubectl get node "$SERVER_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
-printf 'client=%s (%s) on %s; server=%s (%s) on %s\n' \
-  "$CLIENT_NODE" "$CLIENT_IP" "$CLIENT_NODE_IP" "$SERVER_NODE" "$SERVER_IP" "$SERVER_NODE_IP"
+NS=wireguard-demo
+CLIENT_IP=$(kubectl get pod client -n $NS -o jsonpath='{.status.podIP}')
+SERVER_IP=$(kubectl get pod server -n $NS -o jsonpath='{.status.podIP}')
+CLIENT_NODE=$(kubectl get pod client -n $NS -o jsonpath='{.spec.nodeName}')
+SERVER_NODE=$(kubectl get pod server -n $NS -o jsonpath='{.spec.nodeName}')
+CLIENT_NODE_IP=$(kubectl get node "$CLIENT_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+SERVER_NODE_IP=$(kubectl get node "$SERVER_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+
+echo "client: pod $CLIENT_IP on $CLIENT_NODE ($CLIENT_NODE_IP)"
+echo "server: pod $SERVER_IP on $SERVER_NODE ($SERVER_NODE_IP)"
 ```
 
 Confirm the pods are on **different nodes** and all four IP addresses are present before continuing. Required pod anti-affinity keeps the client and server apart; using the server pod IP directly avoids Service load balancing.
@@ -162,7 +159,7 @@ If the peer isn't ready yet, wait briefly and retry. Note the initial transfer c
 
 ## 4. Repeat the capture
 
-Run `pod_endpoints` in terminal A and compare its output with `printf '%s\n' "$BASELINE_ENDPOINTS"`. If a node or pod IP changed, or a node's internal IP changed, clean up and start again so both captures use the same path. Run the same capture command from step 2 in terminal A, then repeat the same five requests in terminal B.
+Run `kubectl get pods -n wireguard-demo -o wide` in terminal A and check that the pod IPs and nodes still match the values printed in step 1. If anything changed, clean up and start again so both captures use the same path. Run the same capture command from step 2 in terminal A, then repeat the same five requests in terminal B.
 
 Expected response is still `wireguard-demo-response`. On the physical interface, the test flow should now produce UDP packets between node IPs on port 51871, without the HTTP marker or the inner pod IPs in the captured payload:
 
