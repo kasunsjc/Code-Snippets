@@ -18,12 +18,9 @@ resource "azurerm_kubernetes_cluster" "this" {
   tags                = var.tags
 
   default_node_pool {
-    name                 = "system"
-    vm_size              = var.node_vm_size
-    node_count           = 2
-    auto_scaling_enabled = true
-    min_count            = 2
-    max_count            = 2
+    name       = "system"
+    vm_size    = var.node_vm_size
+    node_count = 2
 
     upgrade_settings {
       max_surge = "10%"

@@ -14,65 +14,67 @@ This lab provisions its own Azure CNI Overlay AKS cluster with Cilium and ACNS s
 
 ## 1. Provision and verify the baseline
 
-From the repository root, enter this demo folder and use a fresh Terraform state with the default names (`rg-aks-wireguard-demo`, `aks-wireguard-demo`). Do not reuse a state containing resources you need to keep. Terraform explicitly sets the AKS node resource group to `rg-aks-wireguard-demo-nodes`. ACNS security is enabled at cluster creation; WireGuard itself remains disabled for the baseline and is enabled in step 3.
+From the repository root, enter this demo folder. Like the neighboring [ACNS Cilium demo](../AKS-ACNS-Cilium-Terraform/), this lab uses `deploy.sh` and `cleanup.sh` to manage a dedicated Terraform cluster. Use a fresh state and resource names that aren't already in use. The defaults are `rg-aks-wireguard-demo`, `aks-wireguard-demo`, and `rg-aks-wireguard-demo-nodes`. ACNS security is enabled at creation; WireGuard remains disabled until step 3.
 
 ```bash
 cd AKS-Cilium-WireGuard-Demo
-export TF_DIR="$PWD/terraform"
 # Optional: customize the region, VM size or resource names.
-cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-terraform -chdir="$TF_DIR" init
-terraform -chdir="$TF_DIR" apply
-export RG="$(terraform -chdir="$TF_DIR" output -raw resource_group_name)"
-export CLUSTER="$(terraform -chdir="$TF_DIR" output -raw cluster_name)"
-az aks get-credentials --resource-group "$RG" --name "$CLUSTER"
-
-az aks show -g "$RG" -n "$CLUSTER" \
-  --query '{version:kubernetesVersion,network:networkProfile}' -o json
-kubectl get nodes -o wide
+# cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+./deploy.sh
+export KUBECONFIG="$PWD/.kubeconfig"
+RG="$(terraform -chdir=terraform output -raw resource_group_name)"
+CLUSTER="$(terraform -chdir=terraform output -raw cluster_name)"
+NODE_RG="$(terraform -chdir=terraform output -raw node_resource_group_name)"
 ```
 
-Confirm `networkPlugin: azure`, `networkPluginMode: overlay`, `networkDataplane: cilium`, ACNS security enabled, at least two Ready nodes, and a supported version. Record the version and inspect `networkProfile.advancedNetworking.security.transitEncryption` in the output: it must indicate no encryption (None, or unset on a fresh cluster). If the configuration is already WireGuard, stop and use a fresh cluster; do not silently disable encryption on a shared cluster.
+The script asks for Terraform approval, prints the AKS version, checks for Azure CNI Overlay with Cilium and ACNS security, and refuses to deploy the workload unless `networkProfile.advancedNetworking.security.transitEncryption.type` is `None` or unset. It uses a gitignored kubeconfig instead of changing your default Kubernetes context. Record the version shown in the output.
 
 ```bash
-kubectl apply -f workload.yaml
-kubectl wait -n wireguard-demo --for=condition=Ready pod/server pod/client --timeout=180s
-kubectl get pods -n wireguard-demo -o wide
-
-export CLIENT_NODE="$(kubectl get pod client -n wireguard-demo -o jsonpath='{.spec.nodeName}')"
-export SERVER_NODE="$(kubectl get pod server -n wireguard-demo -o jsonpath='{.spec.nodeName}')"
-export CLIENT_IP="$(kubectl get pod client -n wireguard-demo -o jsonpath='{.status.podIP}')"
-export SERVER_IP="$(kubectl get pod server -n wireguard-demo -o jsonpath='{.status.podIP}')"
-export SERVER_NODE_IP="$(kubectl get node "$SERVER_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
-printf 'client=%s (%s) server=%s (%s) server-node-ip=%s\n' \
-  "$CLIENT_NODE" "$CLIENT_IP" "$SERVER_NODE" "$SERVER_IP" "$SERVER_NODE_IP"
-test -n "$CLIENT_NODE" && test -n "$SERVER_NODE" && test "$CLIENT_NODE" != "$SERVER_NODE"
-kubectl exec -n wireguard-demo client -- curl -fsS "http://$SERVER_IP:8080/"
+pod_endpoints() {
+  kubectl get pods -n wireguard-demo client server --sort-by=.metadata.name \
+    -o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{.status.podIP}{"\n"}{end}'
+}
+BASELINE_ENDPOINTS="$(pod_endpoints)"
+{
+  read -r CLIENT_NODE CLIENT_IP
+  read -r SERVER_NODE SERVER_IP
+} <<< "$BASELINE_ENDPOINTS"
+CLIENT_NODE_IP="$(kubectl get node "$CLIENT_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
+SERVER_NODE_IP="$(kubectl get node "$SERVER_NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
+printf 'client=%s (%s) on %s; server=%s (%s) on %s\n' \
+  "$CLIENT_NODE" "$CLIENT_IP" "$CLIENT_NODE_IP" "$SERVER_NODE" "$SERVER_IP" "$SERVER_NODE_IP"
 ```
 
-The last request should return `wireguard-demo-response`. If the client remains Pending, check node capacity and the required anti-affinity; do not proceed unless the pods are on different nodes. Direct pod IPs avoid Service load balancing and keep the same endpoints for both captures.
+Confirm the pods are on **different nodes** and all four IP addresses are present before continuing. Required pod anti-affinity keeps the client and server apart; using the server pod IP directly avoids Service load balancing.
 
 ## 2. Capture unencrypted traffic
 
-Keep the variables above in this terminal. This creates a temporary privileged node-debug pod using `netshoot` and chooses the host interface routed to the server node. Start the capture, then use a **second terminal** to send requests. The filter shows HTTP between these pod IPs or WireGuard UDP to the server node; capturing on `any` or a pod veth can show plaintext even when on-the-wire encryption is enabled.
+Keep the variables above in terminal A. This creates a privileged node-debug pod in the demo namespace and chooses the host interface routed to the server node. The same filter matches inner HTTP between the two pod IPs and outer WireGuard UDP between the two node IPs. Capturing on `any` or on a pod veth can show plaintext even when on-the-wire encryption is enabled.
 
 ```bash
-kubectl debug -n default "node/$CLIENT_NODE" -it --image=nicolaka/netshoot:v0.13 --profile=sysadmin -- \
-  sh -c 'iface=$(ip route get "$1" | awk "{for(i=1;i<=NF;i++) if (\$i==\"dev\") {print \$(i+1); exit}}");
-    echo "Capturing on $iface"; test -n "$iface" || exit 1;
-    exec tcpdump -i "$iface" -nn -s 0 -A "((host $2 and host $3) and tcp port 8080) or (host $1 and udp port 51871)"' \
-  -- "$SERVER_NODE_IP" "$CLIENT_IP" "$SERVER_IP"
+kubectl debug -n wireguard-demo "node/$CLIENT_NODE" -it \
+  --image=nicolaka/netshoot:v0.13 --profile=sysadmin -- \
+  sh -ec '
+    route=$(ip -4 route get "$1")
+    iface=$(printf "%s\n" "$route" | awk "{for(i=1;i<=NF;i++) if (\$i==\"dev\") {print \$(i+1); exit}}")
+    if [ -z "$iface" ]; then echo "Could not find the host interface" >&2; exit 1; fi
+    exec tcpdump -i "$iface" -p -nn -l -s 0 -A \
+      "(host $2 and host $3 and tcp port 8080) or (host $1 and host $4 and udp port 51871)"
+  ' -- "$SERVER_NODE_IP" "$CLIENT_IP" "$SERVER_IP" "$CLIENT_NODE_IP"
 ```
 
-Wait for `listening on ...`. In a second terminal at the repository root:
+Wait for `listening on ...`. In terminal B, **from the demo folder**:
 
 ```bash
+export KUBECONFIG="$PWD/.kubeconfig"
 SERVER_IP="$(kubectl get pod server -n wireguard-demo -o jsonpath='{.status.podIP}')"
-kubectl exec -n wireguard-demo client -- \
-  curl -fsS "http://$SERVER_IP:8080/?marker=wireguard-demo-plaintext"
+for request in 1 2 3 4 5; do
+  kubectl exec -n wireguard-demo client -- \
+    curl -fsS --max-time 5 "http://$SERVER_IP:8080/?marker=wireguard-demo-plaintext" || break
+done
 ```
 
-Expected response: `wireguard-demo-response`. Stop tcpdump with Ctrl+C. A sanitized illustrative excerpt (addresses differ):
+Expect five `wireguard-demo-response` lines. Stop tcpdump with Ctrl+C. A sanitized illustrative excerpt (addresses differ):
 
 ```text
 IP 192.168.0.10.42100 > 192.168.1.12.8080: Flags [P.], ...
@@ -85,32 +87,42 @@ The pod IPs, TCP port, HTTP marker and response identify the unencrypted inner t
 
 ## 3. Enable and verify WireGuard
 
-Enabling WireGuard restarts the Cilium agents on all nodes and may temporarily interrupt traffic. The setting affects the entire cluster. Do not run Terraform apply while testing: the CLI update changes the live cluster outside Terraform's configuration and a later apply may reconcile it.
+Enabling WireGuard restarts the Cilium agents on all nodes and may temporarily interrupt traffic. Run the following in terminal A. Microsoft’s documented `--enable-acns` update can enable ACNS observability as well as security; it does not provision a separate monitoring workspace. Do not run Terraform apply again during the lab: the CLI update changes the cluster outside Terraform.
 
 ```bash
-az aks update -g "$RG" -n "$CLUSTER" --enable-acns \
-  --acns-transit-encryption-type WireGuard
+az aks update --subscription "$ARM_SUBSCRIPTION_ID" -g "$RG" -n "$CLUSTER" \
+  --enable-acns --acns-transit-encryption-type WireGuard --output none
 kubectl rollout status -n kube-system daemonset/cilium --timeout=10m
-az aks show -g "$RG" -n "$CLUSTER" \
-  --query 'networkProfile.advancedNetworking.security' -o json
+az aks show --subscription "$ARM_SUBSCRIPTION_ID" -g "$RG" -n "$CLUSTER" \
+  --query 'networkProfile.advancedNetworking.security.transitEncryption.type' -o tsv
 ```
 
-Confirm the live security configuration reports WireGuard. Check the Cilium agent on **each** workload node, not just an arbitrary DaemonSet replica:
+Confirm the live setting reports `WireGuard`. Check each workload node's Cilium agent. The output below selects only the peer for the other workload node and omits keys and allowed IPs:
 
 ```bash
-for node in "$CLIENT_NODE" "$SERVER_NODE"; do
+show_peer() (
+  set -euo pipefail
   agent="$(kubectl get pods -n kube-system -l k8s-app=cilium \
-    --field-selector "spec.nodeName=$node" -o jsonpath='{.items[0].metadata.name}')"
-  echo "Node $node, agent $agent"
-  kubectl exec -n kube-system "$agent" -- cilium-dbg debuginfo --output json | jq '.encryption'
-done
+    --field-selector "spec.nodeName=$1" -o jsonpath='{.items[0].metadata.name}')"
+  printf 'Node %s, peer %s\n' "$1" "$2"
+  kubectl exec -n kube-system "$agent" -- cilium-dbg debuginfo --output json |
+    jq -e --arg endpoint "$2:51871" '
+      .encryption.wireguard.interfaces[]
+      | select(.name == "cilium_wg0" and ."listen-port" == 51871)
+      | .peers[]
+      | select(.endpoint == $endpoint)
+      | {endpoint, "last-handshake-time", "transfer-rx", "transfer-tx"}
+    '
+)
+show_peer "$CLIENT_NODE" "$SERVER_NODE_IP"
+show_peer "$SERVER_NODE" "$CLIENT_NODE_IP"
 ```
 
-Expect a WireGuard interface (`cilium_wg0`), listen port `51871`, and at least one peer. After sending traffic, check for a recent handshake and increasing transfer counters for the other node. Field layout and output may vary by Cilium version. Do not publish peer keys or raw debug output.
+If the peer isn't ready yet, wait briefly and retry. Note the initial transfer counters for comparison after the encrypted capture.
 
 ## 4. Repeat the capture
 
-Confirm `kubectl get pods -n wireguard-demo -o wide` still shows the same nodes and IPs. If a pod moved or was replaced, re-export **all** node/IP variables from step 1 and repeat the baseline on a fresh cluster for a fair comparison. Run the exact capture command from step 2 again, and while it is listening repeat the same curl request in the second terminal.
+Run `pod_endpoints` in terminal A and compare its output with `printf '%s\n' "$BASELINE_ENDPOINTS"`. If a node or pod IP changed, or a node's internal IP changed, clean up and start again so both captures use the same path. Run the same capture command from step 2 in terminal A, then repeat the same five requests in terminal B.
 
 Expected response is still `wireguard-demo-response`. On the physical interface, the test flow should now produce UDP packets between node IPs on port 51871, without the HTTP marker or the inner pod IPs in the captured payload:
 
@@ -118,25 +130,24 @@ Expected response is still `wireguard-demo-response`. On the physical interface,
 IP 10.0.0.4.51871 > 10.0.0.5.51871: UDP, length ...
 ```
 
-These are illustrative addresses, not a real capture. UDP alone is not proof: combine the live AKS setting, both Cilium agents' WireGuard peer/transfer status, successful identical requests, and the before/after interface captures. Other workloads may also generate WireGuard packets. WireGuard protects the payload across nodes; plaintext is still visible inside the endpoints and may be visible on virtual interfaces before encryption or after decryption.
+Stop tcpdump and rerun both `show_peer` calls. Check for a recent handshake and higher `transfer-rx` and `transfer-tx` values. UDP alone is not proof: combine the live AKS setting, both agents' peer status, successful identical requests, and the switch from visible HTTP to WireGuard UDP on the same host interface. Other workloads may also increase the counters. Plaintext is still visible inside the endpoints and may be visible on virtual interfaces before encryption or after decryption.
 
 ## Cleanup
 
-The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Confirm the subscription, state and resource names first. Stop tcpdump; remove the workload and node-debug pods while the cluster exists. Debug pod names are printed by `kubectl debug`; inspect and delete only those created for this lab.
+The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Confirm the subscription, state and resource names first. Stop tcpdump. Deleting the dedicated namespace removes both the workload and all its privileged node-debug pods.
 
 ```bash
 kubectl delete namespace wireguard-demo
-kubectl get pods -n default | grep node-debugger || true
-read -r -p "Debug pod name to delete: " DEBUG_POD
-kubectl delete pod -n default "$DEBUG_POD"  # repeat for this lab's debug pods
-bash ./cleanup.sh
+./cleanup.sh
+az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$RG"
+az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$NODE_RG"
 ```
 
-The cleanup script removes local Terraform state and provider files only after `terraform destroy` succeeds. If destroy fails, it retains state so you can resolve the failure and retry. Remove any capture output saved locally; never commit captures, kubeconfig, or state. Check Azure for any remaining billable resources.
+Both checks should print `false`. The script removes local state, provider files and the lab kubeconfig only after `terraform destroy` succeeds; it retains them on failure so you can retry. If provisioning failed before the namespace was created, run `cleanup.sh` without the namespace step. Unset `KUBECONFIG` in both terminals when finished. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
 
 ## Troubleshooting
 
 - **Pending client:** verify two Ready, schedulable Linux nodes, capacity and anti-affinity with `kubectl describe pod -n wireguard-demo client`.
 - **No HTTP in baseline:** check curl output, pod IPs and different nodes; ensure the debug pod uses the source node's routed physical interface and start tcpdump before curl. `kubectl debug` may require newer kubectl or privileged RBAC.
-- **No encrypted UDP or handshake:** confirm the update and rollout completed, both agents report WireGuard peers, and UDP 51871 is allowed between node IPs. Recheck node/IP variables after a rollout. Check `kubectl logs -n kube-system "$agent"` and the [Microsoft guide](https://learn.microsoft.com/en-us/azure/aks/how-to-apply-wireguard).
+- **No encrypted UDP or handshake:** confirm the update and rollout completed, both agents report WireGuard peers, and UDP 51871 is allowed between node IPs. Recheck node/IP variables after a rollout. Use `kubectl get pods -n kube-system -l k8s-app=cilium -o wide` to find the agent for the affected node, then inspect its logs or consult the [Microsoft guide](https://learn.microsoft.com/en-us/azure/aks/how-to-apply-wireguard).
 - **Curl fails after enablement:** allow the rollout to finish and inspect pod readiness, Cilium health and network policy; do not conclude encryption works from a failed flow.
