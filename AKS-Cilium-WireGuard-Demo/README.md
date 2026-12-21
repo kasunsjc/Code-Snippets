@@ -37,7 +37,7 @@ The client sends the same HTTP request directly to the server pod IP in both run
 ## Prerequisites and limitations
 
 - An Azure subscription with permission and quota for a resource group, two Linux nodes, AKS and ACNS. Use a disposable subscription/resource group and check [AKS pricing](https://azure.microsoft.com/pricing/details/kubernetes-service/) and current ACNS pricing/eligibility in the [ACNS documentation](https://learn.microsoft.com/en-us/azure/aks/advanced-container-networking-services-overview). The Terraform here provisions only the resource group and AKS cluster (two billable Linux nodes); it does not create Azure Monitor or Grafana resources.
-- Terraform 1.6+, Azure CLI 2.71.0+ with `az aks update --help` listing `--acns-transit-encryption-type`, `kubectl`, and `jq`. Log in with `az login` and select the demo subscription with `az account set --subscription <subscription>`. `deploy.sh` uses that subscription unless you explicitly set `ARM_SUBSCRIPTION_ID`.
+- Terraform 1.6+, Azure CLI 2.71.0+ with `az aks update --help` listing `--acns-transit-encryption-type`, `kubectl`, and `jq`. Log in with `az login` and select the demo subscription with `az account set --subscription <subscription>`. Both scripts use the active Azure CLI subscription.
 - Azure CNI **Overlay** powered by Cilium, Kubernetes **1.29 or later**, ACNS security enabled, and at least two schedulable Linux nodes. Select a currently supported Kubernetes version available in your region; the Terraform example defaults to the AKS recommended version. Record the actual version below. WireGuard is off by default, including with ACNS.
 - Allow node-to-node UDP **51871** in any relevant NSGs/firewalls. Image pulls need outbound access. Node debugging requires Kubernetes RBAC permission to create privileged debug pods and access to a Linux node; this is highly privileged. Only use the provided test data, never real application traffic.
 - WireGuard encrypts traffic between Cilium-managed pods on **different nodes**, not same-node traffic, host-network pods, or node-originated traffic. It is not FIPS compliant. It does not conceal node addresses, UDP ports, timing, or packet sizes. See [Microsoft's deployment guide](https://learn.microsoft.com/en-us/azure/aks/how-to-apply-wireguard) and [limitations](https://learn.microsoft.com/en-us/azure/aks/container-network-security-wireguard-encryption-concepts).
@@ -53,7 +53,7 @@ cd AKS-Cilium-WireGuard-Demo
 ./deploy.sh
 ```
 
-Check the subscription shown by the script before approving Terraform. Both scripts use `~/.kube/config`, ignoring any inherited `KUBECONFIG` override. Deployment adds the AKS credentials and selects the lab context. If your terminal has its own override, run `unset KUBECONFIG` there before running the walkthrough's `kubectl` commands. Run the printed `export ARM_SUBSCRIPTION_ID=...` command to pin the subscription for the remaining steps.
+Check the subscription shown by the script before approving Terraform. The script adds the AKS credentials to your kubeconfig and switches `kubectl` to the lab context.
 
 ```bash
 RG="$(terraform -chdir=terraform output -raw resource_group_name)"
@@ -123,10 +123,10 @@ The pod IPs, TCP port, HTTP marker and response identify the unencrypted inner t
 Enabling WireGuard restarts the Cilium agents on all nodes and may temporarily interrupt traffic. Run the following in terminal A. Microsoft’s documented `--enable-acns` update can enable ACNS observability as well as security; it does not provision a separate monitoring workspace. Do not run Terraform apply again during the lab: the CLI update changes the cluster outside Terraform.
 
 ```bash
-az aks update --subscription "$ARM_SUBSCRIPTION_ID" -g "$RG" -n "$CLUSTER" \
+az aks update -g "$RG" -n "$CLUSTER" \
   --enable-acns --acns-transit-encryption-type WireGuard --output none
 kubectl rollout status -n kube-system daemonset/cilium --timeout=10m
-az aks show --subscription "$ARM_SUBSCRIPTION_ID" -g "$RG" -n "$CLUSTER" \
+az aks show -g "$RG" -n "$CLUSTER" \
   --query 'networkProfile.advancedNetworking.security.transitEncryption.type' -o tsv
 ```
 
@@ -167,20 +167,20 @@ Stop tcpdump and rerun both `show_peer` calls. Check for a recent handshake and 
 
 ## Cleanup
 
-The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Stop tcpdump first. Cleanup reads the subscription from Terraform state, so no `ARM_SUBSCRIPTION_ID` export is needed. It shows the subscription before asking for confirmation and refuses to proceed if an existing override points elsewhere.
+The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Stop tcpdump first, and make sure the Azure CLI is still set to the subscription you deployed to.
 
 ```bash
 ./cleanup.sh
 ```
 
-If you still have `ARM_SUBSCRIPTION_ID`, `RG`, and `NODE_RG` from the setup terminal, verify that both resource groups are gone:
+If you still have `RG` and `NODE_RG` from the setup terminal, verify that both resource groups are gone:
 
 ```bash
-az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$RG"
-az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$NODE_RG"
+az group exists --name "$RG"
+az group exists --name "$NODE_RG"
 ```
 
-Both checks should print `false`. After `terraform destroy` succeeds, the script removes the matching lab context from `~/.kube/config` and deletes its cluster and user entries only if no remaining context uses them. It clears the current context if it was the lab, so select your next context explicitly. It also removes local Terraform state, provider files, and any old demo-local kubeconfig. If destroy fails, those files and entries are retained so you can retry. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
+Both checks should print `false`. After `terraform destroy` succeeds, the script removes the lab's context, cluster and user entries from your kubeconfig, then deletes local Terraform state and provider files. If the lab was your current context, select another one with `kubectl config use-context`. If destroy fails, the script stops and keeps the state so you can retry. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
 
 ## Troubleshooting
 

@@ -1,71 +1,40 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Destroy all resources created by the AKS Cilium WireGuard demo.
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$SCRIPT_DIR/terraform"
-unset KUBECONFIG
 
-lab="$(terraform -chdir="$TF_DIR" show -json | jq -c '
-  [.values.root_module.resources[]? | .values] as $resources
-  | {
-      subscriptions: ([$resources[].id | strings | split("/")
-        | select(.[1] == "subscriptions") | .[2] | select(length > 0) | ascii_downcase] | unique),
-      cluster: (first(.values.root_module.resources[]?
-        | select(.address == "azurerm_kubernetes_cluster.this") | .values | {name, fqdn}) // {})
-    }
-')"
-subscription_id="$(jq -er '
-  .subscriptions
-  | if length == 1 then .[0] else error("Expected one Azure subscription in the demo Terraform state; nothing was destroyed.") end
-' <<< "$lab")"
-if [[ -n "${ARM_SUBSCRIPTION_ID:-}" ]] &&
-   [[ "$(jq -nr --arg id "$ARM_SUBSCRIPTION_ID" '$id | ascii_downcase')" != "$subscription_id" ]]; then
-  echo "ARM_SUBSCRIPTION_ID does not match the demo state ($subscription_id). Unset it or use the recorded subscription." >&2
-  exit 1
-fi
-export ARM_SUBSCRIPTION_ID="$subscription_id"
+az account show --output none
+ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
+export ARM_SUBSCRIPTION_ID
 
-read -r -p "Destroy all Azure resources in this demo's state in subscription $ARM_SUBSCRIPTION_ID? (y/N) " confirm
+echo "WARNING: This destroys all demo resources in subscription $ARM_SUBSCRIPTION_ID."
+read -r -p "Continue? (y/N) " confirm
 if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
   echo "Aborted."
   exit 0
 fi
 
-context_entry=""
-if [[ -f "$HOME/.kube/config" ]]; then
-  # Match the API endpoint as well as the context name to avoid deleting a namesake.
-  context_entry="$(kubectl config view -o json | jq -r --argjson lab "$lab" '
-    $lab.cluster as $target
-    | select(($target.fqdn // "") != "")
-    | .clusters as $clusters
-    | .contexts[]? | select(.name == $target.name)
-    | .context.cluster as $cluster
-    | select(any($clusters[]?;
-        .name == $cluster and (.cluster.server | rtrimstr(":443")) == ("https://" + $target.fqdn)))
-    | [.name, $cluster, (.context.user // "")] | @tsv
-  ')"
+RESOURCE_GROUP="$(terraform -chdir="$TF_DIR" output -raw resource_group_name 2>/dev/null || true)"
+CLUSTER_NAME="$(terraform -chdir="$TF_DIR" output -raw cluster_name 2>/dev/null || true)"
+
+echo "==> Destroying infrastructure with Terraform..."
+terraform -chdir="$TF_DIR" destroy -auto-approve
+
+if [[ -n "$CLUSTER_NAME" ]] && command -v kubectl >/dev/null; then
+  echo "==> Removing kubeconfig context, cluster and user..."
+  if [[ "$(kubectl config current-context 2>/dev/null || true)" == "$CLUSTER_NAME" ]]; then
+    kubectl config unset current-context >/dev/null
+  fi
+  kubectl config delete-context "$CLUSTER_NAME" 2>/dev/null || true
+  kubectl config delete-cluster "$CLUSTER_NAME" 2>/dev/null || true
+  kubectl config delete-user "clusterUser_${RESOURCE_GROUP}_${CLUSTER_NAME}" 2>/dev/null || true
 fi
 
-terraform -chdir="$TF_DIR" destroy
-
-if [[ -n "$context_entry" ]]; then
-  IFS=$'\t' read -r context cluster_entry user_entry <<< "$context_entry"
-  kubectl config delete-context "$context"
-  remaining="$(kubectl config view -o json)"
-  if [[ "$(jq -r '."current-context"' <<< "$remaining")" == "$context" ]]; then
-    kubectl config unset current-context
-  fi
-  if [[ "$(jq -r --arg name "$cluster_entry" 'any(.contexts[]?; .context.cluster == $name)' <<< "$remaining")" == false ]]; then
-    kubectl config delete-cluster "$cluster_entry"
-  fi
-  if [[ -n "$user_entry" &&
-        "$(jq -r --arg name "$user_entry" '
-          any(.users[]?; .name == $name) and (any(.contexts[]?; .context.user == $name) | not)
-        ' <<< "$remaining")" == true ]]; then
-    kubectl config delete-user "$user_entry"
-  fi
-fi
-
+echo "==> Removing local Terraform state and provider files..."
 rm -f "$TF_DIR"/terraform.tfstate "$TF_DIR"/terraform.tfstate.backup "$SCRIPT_DIR/.kubeconfig"
 rm -rf "$TF_DIR/.terraform"
-echo "Terraform destroy succeeded; local state, provider files, and any matching unshared kubeconfig entries removed."
+
+echo "==> Cleanup complete!"
