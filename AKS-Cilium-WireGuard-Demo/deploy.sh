@@ -13,8 +13,15 @@ for tool in terraform az kubectl jq; do
   fi
 done
 
-: "${ARM_SUBSCRIPTION_ID:?Set ARM_SUBSCRIPTION_ID to your demo subscription first.}"
-az account show --subscription "$ARM_SUBSCRIPTION_ID" --output none
+account_args=(account show --query id --output tsv)
+if [[ -n "${ARM_SUBSCRIPTION_ID:-}" ]]; then
+  account_args+=(--subscription "$ARM_SUBSCRIPTION_ID")
+fi
+if ! subscription_id="$(az "${account_args[@]}")" || [[ -z "$subscription_id" ]]; then
+  echo "Could not resolve the Azure subscription. Run 'az login', select the demo subscription with 'az account set', and check any ARM_SUBSCRIPTION_ID override." >&2
+  exit 1
+fi
+export ARM_SUBSCRIPTION_ID="$subscription_id"
 
 aks_update_help="$(az aks update --help)"
 if [[ "$aks_update_help" != *--acns-transit-encryption-type* ]]; then
@@ -54,4 +61,5 @@ kubectl apply -f "$SCRIPT_DIR/workload.yaml"
 kubectl wait -n wireguard-demo --for=condition=Ready pod/server pod/client --timeout=300s
 kubectl get pods -n wireguard-demo -o wide
 
-printf '\nBaseline workload ready. Run:\n  export KUBECONFIG=%q\n' "$KUBECONFIG"
+printf '\nBaseline workload ready. Run:\n  export KUBECONFIG=%q\n  export ARM_SUBSCRIPTION_ID=%q\n' \
+  "$KUBECONFIG" "$ARM_SUBSCRIPTION_ID"

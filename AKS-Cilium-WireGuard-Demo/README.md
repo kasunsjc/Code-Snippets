@@ -7,7 +7,7 @@ This lab provisions its own Azure CNI Overlay AKS cluster with Cilium and ACNS s
 ## Prerequisites and limitations
 
 - An Azure subscription with permission and quota for a resource group, two Linux nodes, AKS and ACNS. Use a disposable subscription/resource group and check [AKS pricing](https://azure.microsoft.com/pricing/details/kubernetes-service/) and current ACNS pricing/eligibility in the [ACNS documentation](https://learn.microsoft.com/en-us/azure/aks/advanced-container-networking-services-overview). The Terraform here provisions only the resource group and AKS cluster (two billable Linux nodes); it does not create Azure Monitor or Grafana resources.
-- Terraform 1.6+, Azure CLI 2.71.0+ with `az aks update --help` listing `--acns-transit-encryption-type`, `kubectl`, and `jq`. Log in with `az login`, select the subscription with `az account set --subscription <subscription>`, and export `ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"`.
+- Terraform 1.6+, Azure CLI 2.71.0+ with `az aks update --help` listing `--acns-transit-encryption-type`, `kubectl`, and `jq`. Log in with `az login` and select the demo subscription with `az account set --subscription <subscription>`. `deploy.sh` uses that subscription unless you explicitly set `ARM_SUBSCRIPTION_ID`.
 - Azure CNI **Overlay** powered by Cilium, Kubernetes **1.29 or later**, ACNS security enabled, and at least two schedulable Linux nodes. Select a currently supported Kubernetes version available in your region; the Terraform example defaults to the AKS recommended version. Record the actual version below. WireGuard is off by default, including with ACNS.
 - Allow node-to-node UDP **51871** in any relevant NSGs/firewalls. Image pulls need outbound access. Node debugging requires Kubernetes RBAC permission to create privileged debug pods and access to a Linux node; this is highly privileged. Only use the provided test data, never real application traffic.
 - WireGuard encrypts traffic between Cilium-managed pods on **different nodes**, not same-node traffic, host-network pods, or node-originated traffic. It is not FIPS compliant. It does not conceal node addresses, UDP ports, timing, or packet sizes. See [Microsoft's deployment guide](https://learn.microsoft.com/en-us/azure/aks/how-to-apply-wireguard) and [limitations](https://learn.microsoft.com/en-us/azure/aks/container-network-security-wireguard-encryption-concepts).
@@ -21,7 +21,11 @@ cd AKS-Cilium-WireGuard-Demo
 # Optional: customize the region, VM size or resource names.
 # cp terraform/terraform.tfvars.example terraform/terraform.tfvars
 ./deploy.sh
-export KUBECONFIG="$PWD/.kubeconfig"
+```
+
+Check the subscription shown by the script before approving Terraform. After setup completes, run the two `export` commands printed by the script in the same terminal. They point `kubectl` to the lab kubeconfig and pin the subscription for the remaining steps.
+
+```bash
 RG="$(terraform -chdir=terraform output -raw resource_group_name)"
 CLUSTER="$(terraform -chdir=terraform output -raw cluster_name)"
 NODE_RG="$(terraform -chdir=terraform output -raw node_resource_group_name)"
@@ -143,7 +147,7 @@ az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$RG"
 az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$NODE_RG"
 ```
 
-Both checks should print `false`. The script removes local state, provider files and the lab kubeconfig only after `terraform destroy` succeeds; it retains them on failure so you can retry. If you used the original instructions, it also removes the matching legacy context from your default kubeconfig when both its name and API endpoint match the cluster recorded in Terraform state. If you manually added the context to a different kubeconfig, remove it from that file after confirming the context belongs to this lab. If provisioning failed before the namespace was created, run `cleanup.sh` without the namespace step. Unset `KUBECONFIG` in both terminals when finished. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
+Both checks should print `false`. The script removes local state, provider files and the lab kubeconfig only after `terraform destroy` succeeds; it retains them on failure so you can retry. If you used the original instructions, it also removes the matching legacy context from your default kubeconfig when both its name and API endpoint match the cluster recorded in Terraform state. If you manually added the context to a different kubeconfig, remove it from that file after confirming the context belongs to this lab. If provisioning failed before the namespace was created, set `ARM_SUBSCRIPTION_ID` to the subscription shown before Terraform started and run `cleanup.sh` without the namespace step. Unset `KUBECONFIG` in both terminals when finished. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
 
 ## Troubleshooting
 
