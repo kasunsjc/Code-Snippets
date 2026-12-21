@@ -57,8 +57,7 @@ fi
 
 mkdir -p "$HOME/.kube"
 az aks get-credentials --subscription "$ARM_SUBSCRIPTION_ID" \
-  --resource-group "$resource_group" --name "$cluster_name" --file "$KUBECONFIG" \
-  --context "$cluster_name"
+  --resource-group "$resource_group" --name "$cluster_name" --context "$cluster_name"
 kubectl config use-context "$cluster_name"
 kubectl --context "$cluster_name" apply -f "$SCRIPT_DIR/workload.yaml"
 kubectl --context "$cluster_name" wait -n wireguard-demo --for=condition=Ready pod/server pod/client --timeout=300s
