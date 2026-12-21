@@ -2,11 +2,11 @@
 
 Compare cross-node pod traffic before and after enabling AKS Cilium WireGuard encryption.
 
-This lab sends deliberately non-sensitive HTTP traffic directly between two pods. Capture on the **source node's network interface**, first without encryption and then with WireGuard enabled. It reuses the repository's [ACNS Terraform example](../AKS-ACNS-Cilium-Terraform/); do not use a production cluster.
+This lab provisions its own Azure CNI Overlay AKS cluster with Cilium and ACNS security using the Terraform configuration in this folder. It sends deliberately non-sensitive HTTP traffic directly between two pods. Capture on the **source node's network interface**, first without encryption and then with WireGuard enabled. Do not use a production cluster.
 
 ## Prerequisites and limitations
 
-- An Azure subscription with permission and quota for a resource group, two Linux nodes, AKS, Azure Monitor and Managed Grafana. Use a disposable subscription/resource group and check [AKS/ACNS pricing](https://azure.microsoft.com/pricing/details/kubernetes-service/) and [Grafana pricing](https://azure.microsoft.com/pricing/details/managed-grafana/); the Terraform example creates billable monitoring resources as well as nodes and ACNS.
+- An Azure subscription with permission and quota for a resource group, two Linux nodes, AKS and ACNS. Use a disposable subscription/resource group and check [AKS pricing](https://azure.microsoft.com/pricing/details/kubernetes-service/) and current ACNS pricing/eligibility in the [ACNS documentation](https://learn.microsoft.com/en-us/azure/aks/advanced-container-networking-services-overview). The Terraform here provisions only the resource group and AKS cluster (two billable Linux nodes); it does not create Azure Monitor or Grafana resources.
 - Terraform 1.6+, Azure CLI 2.71.0+ with `az aks update --help` listing `--acns-transit-encryption-type`, `kubectl`, and `jq`. Log in with `az login`, select the subscription with `az account set --subscription <subscription>`, and export `ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"`.
 - Azure CNI **Overlay** powered by Cilium, Kubernetes **1.29 or later**, ACNS security enabled, and at least two schedulable Linux nodes. Select a currently supported Kubernetes version available in your region; the Terraform example defaults to the AKS recommended version. Record the actual version below. WireGuard is off by default, including with ACNS.
 - Allow node-to-node UDP **51871** in any relevant NSGs/firewalls. Image pulls need outbound access. Node debugging requires Kubernetes RBAC permission to create privileged debug pods and access to a Linux node; this is highly privileged. Only use the provided test data, never real application traffic.
@@ -14,10 +14,13 @@ This lab sends deliberately non-sensitive HTTP traffic directly between two pods
 
 ## 1. Provision and verify the baseline
 
-From the repository root, use a fresh Terraform state and the example's default names (`rg-acns-demo`, `aks-acns-demo`). Do not reuse a state containing resources you need to keep. This example creates `rg-aks-acns-demo-nodes` as the node resource group.
+From this demo folder, use a fresh Terraform state and the default names (`rg-aks-wireguard-demo`, `aks-wireguard-demo`). Do not reuse a state containing resources you need to keep. Terraform explicitly sets the AKS node resource group to `rg-aks-wireguard-demo-nodes`. ACNS security is enabled at cluster creation; WireGuard itself remains disabled for the baseline and is enabled in step 3.
 
 ```bash
-export TF_DIR="$PWD/AKS-ACNS-Cilium-Terraform/terraform"
+cd AKS-Cilium-WireGuard-Demo
+export TF_DIR="$PWD/terraform"
+# Optional: customize the region, VM size or resource names.
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
 terraform -chdir="$TF_DIR" init
 terraform -chdir="$TF_DIR" apply
 export RG="$(terraform -chdir="$TF_DIR" output -raw resource_group_name)"
@@ -29,7 +32,7 @@ az aks show -g "$RG" -n "$CLUSTER" \
 kubectl get nodes -o wide
 ```
 
-Confirm `networkPlugin: azure`, `networkPluginMode: overlay`, `networkDataplane: cilium`, ACNS security enabled, at least two Ready nodes, and a supported version. Inspect `networkProfile.advancedNetworking.security.transitEncryption` in the output: it must indicate no encryption (None, or unset on a fresh cluster). If the configuration is already WireGuard, stop and use a fresh cluster; do not silently disable encryption on a shared cluster.
+Confirm `networkPlugin: azure`, `networkPluginMode: overlay`, `networkDataplane: cilium`, ACNS security enabled, at least two Ready nodes, and a supported version. Record the version and inspect `networkProfile.advancedNetworking.security.transitEncryption` in the output: it must indicate no encryption (None, or unset on a fresh cluster). If the configuration is already WireGuard, stop and use a fresh cluster; do not silently disable encryption on a shared cluster.
 
 ```bash
 kubectl apply -f AKS-Cilium-WireGuard-Demo/workload.yaml
@@ -119,17 +122,17 @@ These are illustrative addresses, not a real capture. UDP alone is not proof: co
 
 ## Cleanup
 
-The following destroys **everything in the Terraform state**, including the cluster and monitoring resources. Confirm the subscription, state and resource names first. Stop tcpdump; remove the workload and node-debug pods while the cluster exists. Debug pod names are printed by `kubectl debug`; inspect and delete only those created for this lab.
+The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Confirm the subscription, state and resource names first. Stop tcpdump; remove the workload and node-debug pods while the cluster exists. Debug pod names are printed by `kubectl debug`; inspect and delete only those created for this lab.
 
 ```bash
 kubectl delete namespace wireguard-demo
 kubectl get pods -n default | grep node-debugger || true
 read -r -p "Debug pod name to delete: " DEBUG_POD
 kubectl delete pod -n default "$DEBUG_POD"  # repeat for this lab's debug pods
-terraform -chdir="$TF_DIR" destroy
+bash ./cleanup.sh
 ```
 
-Only after destroy succeeds and Azure confirms the managed and node resource groups are gone, remove local state/provider files: `rm -f "$TF_DIR"/terraform.tfstate "$TF_DIR"/terraform.tfstate.backup && rm -rf "$TF_DIR/.terraform"`. Remove any capture output saved locally; never commit captures, kubeconfig, or state. If destroy fails, retain state and resolve the failure before retrying. Check for remaining billable resources in Azure.
+The cleanup script removes local Terraform state and provider files only after `terraform destroy` succeeds. If destroy fails, it retains state so you can resolve the failure and retry. Remove any capture output saved locally; never commit captures, kubeconfig, or state. Check Azure for any remaining billable resources.
 
 ## Troubleshooting
 
