@@ -37,7 +37,7 @@ The client sends the same HTTP request directly to the server pod IP in both run
 ## Prerequisites and limitations
 
 - An Azure subscription with permission and quota for a resource group, two Linux nodes, AKS and ACNS. Use a disposable subscription/resource group and check [AKS pricing](https://azure.microsoft.com/pricing/details/kubernetes-service/) and current ACNS pricing/eligibility in the [ACNS documentation](https://learn.microsoft.com/en-us/azure/aks/advanced-container-networking-services-overview). The Terraform here provisions only the resource group and AKS cluster (two billable Linux nodes); it does not create Azure Monitor or Grafana resources.
-- Terraform 1.6+, Azure CLI 2.71.0+ with `az aks update --help` listing `--acns-transit-encryption-type`, `kubectl`, and `jq`. Log in with `az login` and select the demo subscription with `az account set --subscription <subscription>`. Both scripts use the active Azure CLI subscription.
+- Terraform 1.6+, Azure CLI 2.71.0+ with `az aks update --help` listing `--acns-transit-encryption-type`, and `kubectl`. Log in with `az login` and select the demo subscription with `az account set --subscription <subscription>`. Both scripts use the active Azure CLI subscription.
 - Azure CNI **Overlay** powered by Cilium, Kubernetes **1.29 or later**, ACNS security enabled, and at least two schedulable Linux nodes. Select a currently supported Kubernetes version available in your region; the Terraform example defaults to the AKS recommended version. Record the actual version below. WireGuard is off by default, including with ACNS.
 - Allow node-to-node UDP **51871** in any relevant NSGs/firewalls. Image pulls need outbound access. Node debugging requires Kubernetes RBAC permission to create privileged debug pods and access to a Linux node; this is highly privileged. Only use the provided test data, never real application traffic.
 - WireGuard encrypts traffic between Cilium-managed pods on **different nodes**, not same-node traffic, host-network pods, or node-originated traffic. It is not FIPS compliant. It does not conceal node addresses, UDP ports, timing, or packet sizes. See [Microsoft's deployment guide](https://learn.microsoft.com/en-us/azure/aks/how-to-apply-wireguard) and [limitations](https://learn.microsoft.com/en-us/azure/aks/container-network-security-wireguard-encryption-concepts).
@@ -134,28 +134,19 @@ az aks show -g "$RG" -n "$CLUSTER" \
   --query 'networkProfile.advancedNetworking.security.transitEncryption.type' -o tsv
 ```
 
-Confirm the live setting reports `WireGuard`. Check each workload node's Cilium agent. The output below selects only the peer for the other workload node and omits keys and allowed IPs:
+Confirm the live setting reports `WireGuard`. Then ask a Cilium agent for its encryption status:
 
 ```bash
-show_peer() (
-  set -euo pipefail
-  agent="$(kubectl get pods -n kube-system -l k8s-app=cilium \
-    --field-selector "spec.nodeName=$1" -o jsonpath='{.items[0].metadata.name}')"
-  printf 'Node %s, peer %s\n' "$1" "$2"
-  kubectl exec -n kube-system "$agent" -- cilium-dbg debuginfo --output json |
-    jq -e --arg endpoint "$2:51871" '
-      .encryption.wireguard.interfaces[]
-      | select(.name == "cilium_wg0" and ."listen-port" == 51871)
-      | .peers[]
-      | select(.endpoint == $endpoint)
-      | {endpoint, "last-handshake-time", "transfer-rx", "transfer-tx"}
-    '
-)
-show_peer "$CLIENT_NODE" "$SERVER_NODE_IP"
-show_peer "$SERVER_NODE" "$CLIENT_NODE_IP"
+kubectl exec -n kube-system ds/cilium -- cilium-dbg status | grep Encryption
 ```
 
-If the peer isn't ready yet, wait briefly and retry. Note the initial transfer counters for comparison after the encrypted capture.
+Expect a line similar to:
+
+```text
+Encryption: Wireguard [cilium_wg0 (Pubkey: ..., Port: 51871, Peers: 2)]
+```
+
+`Peers` should be greater than 0. If it isn't yet, wait briefly and retry.
 
 ## 4. Repeat the capture
 
@@ -167,7 +158,7 @@ Expected response is still `wireguard-demo-response`. On the physical interface,
 IP 10.0.0.4.51871 > 10.0.0.5.51871: UDP, length ...
 ```
 
-Stop tcpdump and rerun both `show_peer` calls. Check for a recent handshake and higher `transfer-rx` and `transfer-tx` values. UDP alone is not proof: combine the live AKS setting, both agents' peer status, successful identical requests, and the switch from visible HTTP to WireGuard UDP on the same host interface. Other workloads may also increase the counters. Plaintext is still visible inside the endpoints and may be visible on virtual interfaces before encryption or after decryption.
+Stop tcpdump. UDP alone is not proof: combine the live AKS setting, the Cilium WireGuard status, successful identical requests, and the switch from visible HTTP to WireGuard UDP on the same host interface. Other workloads may also increase the counters. Plaintext is still visible inside the endpoints and may be visible on virtual interfaces before encryption or after decryption.
 
 ## Cleanup
 
@@ -190,5 +181,5 @@ Both checks should print `false`. After `terraform destroy` succeeds, the script
 
 - **Pending client:** verify two Ready, schedulable Linux nodes, capacity and anti-affinity with `kubectl describe pod -n wireguard-demo client`.
 - **No HTTP in baseline:** check curl output, pod IPs and different nodes; ensure the debug pod uses the source node's routed physical interface and start tcpdump before curl. `kubectl debug` may require newer kubectl or privileged RBAC.
-- **No encrypted UDP or handshake:** confirm the update and rollout completed, both agents report WireGuard peers, and UDP 51871 is allowed between node IPs. Recheck node/IP variables after a rollout. Use `kubectl get pods -n kube-system -l k8s-app=cilium -o wide` to find the agent for the affected node, then inspect its logs or consult the [Microsoft guide](https://learn.microsoft.com/en-us/azure/aks/how-to-apply-wireguard).
+- **No encrypted UDP or handshake:** confirm the update and rollout completed, the Cilium status reports WireGuard peers, and UDP 51871 is allowed between node IPs. Recheck node/IP variables after a rollout. Use `kubectl get pods -n kube-system -l k8s-app=cilium -o wide` to find the agent for the affected node, then inspect its logs or consult the [Microsoft guide](https://learn.microsoft.com/en-us/azure/aks/how-to-apply-wireguard).
 - **Curl fails after enablement:** allow the rollout to finish and inspect pod readiness, Cilium health and network policy; do not conclude encryption works from a failed flow.
