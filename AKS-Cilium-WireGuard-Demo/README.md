@@ -27,7 +27,7 @@ CLUSTER="$(terraform -chdir=terraform output -raw cluster_name)"
 NODE_RG="$(terraform -chdir=terraform output -raw node_resource_group_name)"
 ```
 
-The script asks for Terraform approval, prints the AKS version, checks for Azure CNI Overlay with Cilium and ACNS security, and refuses to deploy the workload unless `networkProfile.advancedNetworking.security.transitEncryption.type` is `None` or unset. It uses a gitignored kubeconfig instead of changing your default Kubernetes context. Record the version shown in the output.
+The script asks for Terraform approval, prints the AKS version, checks for Azure CNI Overlay with Cilium and ACNS security, and refuses to deploy the workload unless `networkProfile.advancedNetworking.security.transitEncryption.type` is `None` or unset. It uses a gitignored kubeconfig instead of changing your default Kubernetes context. Record the version shown in the output. If upgrading an initialized copy of the demo, run `terraform -chdir=terraform init -upgrade` to refresh the AzureRM provider.
 
 ```bash
 pod_endpoints() {
@@ -143,7 +143,7 @@ az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$RG"
 az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$NODE_RG"
 ```
 
-Both checks should print `false`. The script removes local state, provider files and the lab kubeconfig only after `terraform destroy` succeeds; it retains them on failure so you can retry. If provisioning failed before the namespace was created, run `cleanup.sh` without the namespace step. Unset `KUBECONFIG` in both terminals when finished. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
+Both checks should print `false`. The script removes local state, provider files and the lab kubeconfig only after `terraform destroy` succeeds; it retains them on failure so you can retry. If you used the original instructions, it also removes the matching legacy context from your default kubeconfig when both its name and API endpoint match the cluster recorded in Terraform state. If you manually added the context to a different kubeconfig, remove it from that file after confirming the context belongs to this lab. If provisioning failed before the namespace was created, run `cleanup.sh` without the namespace step. Unset `KUBECONFIG` in both terminals when finished. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
 
 ## Troubleshooting
 
