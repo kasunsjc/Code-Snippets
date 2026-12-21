@@ -34,7 +34,7 @@ if [[ -n "$CLUSTER_NAME" ]] && command -v kubectl >/dev/null; then
 fi
 
 echo "==> Removing local Terraform state and provider files..."
-rm -f "$TF_DIR"/terraform.tfstate "$TF_DIR"/terraform.tfstate.backup "$SCRIPT_DIR/.kubeconfig"
+rm -f "$TF_DIR"/terraform.tfstate "$TF_DIR"/terraform.tfstate.backup
 rm -rf "$TF_DIR/.terraform"
 
 echo "==> Cleanup complete!"

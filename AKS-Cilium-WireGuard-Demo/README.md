@@ -53,15 +53,22 @@ cd AKS-Cilium-WireGuard-Demo
 ./deploy.sh
 ```
 
-Check the subscription shown by the script before approving Terraform. The script adds the AKS credentials to your kubeconfig and switches `kubectl` to the lab context.
+Check the subscription shown by the script before approving Terraform. The script stops if transit encryption is already enabled (the baseline capture needs it off), adds the AKS credentials to your kubeconfig, switches `kubectl` to the lab context, and deploys the client and server pods. If you're updating an existing copy of the demo, run `terraform -chdir=terraform init -upgrade` first to refresh the AzureRM provider.
+
+Save the resource names and confirm the cluster configuration. Expect `azure`, `overlay`, `cilium`, ACNS security present, and encryption `None` or empty. Record the Kubernetes version.
 
 ```bash
 RG="$(terraform -chdir=terraform output -raw resource_group_name)"
 CLUSTER="$(terraform -chdir=terraform output -raw cluster_name)"
 NODE_RG="$(terraform -chdir=terraform output -raw node_resource_group_name)"
+az aks show -g "$RG" -n "$CLUSTER" -o table --query '{version:kubernetesVersion,
+  plugin:networkProfile.networkPlugin, mode:networkProfile.networkPluginMode,
+  dataplane:networkProfile.networkDataplane,
+  acnsSecurity:networkProfile.advancedNetworking.security.enabled,
+  encryption:networkProfile.advancedNetworking.security.transitEncryption.type}'
 ```
 
-The script asks for Terraform approval, prints the AKS version, checks for Azure CNI Overlay with Cilium and ACNS security, and refuses to deploy the workload unless `networkProfile.advancedNetworking.security.transitEncryption.type` is `None` or unset. Record the version shown in the output. If upgrading an initialized copy of the demo, run `terraform -chdir=terraform init -upgrade` to refresh the AzureRM provider.
+Then record the pod and node addresses used by both captures:
 
 ```bash
 pod_endpoints() {

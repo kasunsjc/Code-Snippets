@@ -38,4 +38,4 @@ kubectl get pods -n wireguard-demo -o wide
 
 echo ""
 echo "Deployment complete. kubectl context: $CLUSTER_NAME"
-echo "Next: follow README.md step 2 to capture unencrypted traffic."
+echo "Next: finish README.md step 1 to record the pod and node addresses."
