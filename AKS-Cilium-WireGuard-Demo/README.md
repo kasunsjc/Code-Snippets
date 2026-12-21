@@ -53,7 +53,7 @@ cd AKS-Cilium-WireGuard-Demo
 ./deploy.sh
 ```
 
-Check the subscription shown by the script before approving Terraform. After setup completes, run the two `export` commands printed by the script in the same terminal. They point `kubectl` to the lab kubeconfig and pin the subscription for the remaining steps.
+Check the subscription shown by the script before approving Terraform. The script adds the AKS credentials to `~/.kube/config` and selects the lab context. If your terminal has a `KUBECONFIG` override (including from an earlier version of this demo), run `unset KUBECONFIG` to use the default file. Run the printed `export ARM_SUBSCRIPTION_ID=...` command to pin the subscription for the remaining steps.
 
 ```bash
 RG="$(terraform -chdir=terraform output -raw resource_group_name)"
@@ -61,7 +61,7 @@ CLUSTER="$(terraform -chdir=terraform output -raw cluster_name)"
 NODE_RG="$(terraform -chdir=terraform output -raw node_resource_group_name)"
 ```
 
-The script asks for Terraform approval, prints the AKS version, checks for Azure CNI Overlay with Cilium and ACNS security, and refuses to deploy the workload unless `networkProfile.advancedNetworking.security.transitEncryption.type` is `None` or unset. It uses a gitignored kubeconfig instead of changing your default Kubernetes context. Record the version shown in the output. If upgrading an initialized copy of the demo, run `terraform -chdir=terraform init -upgrade` to refresh the AzureRM provider.
+The script asks for Terraform approval, prints the AKS version, checks for Azure CNI Overlay with Cilium and ACNS security, and refuses to deploy the workload unless `networkProfile.advancedNetworking.security.transitEncryption.type` is `None` or unset. Record the version shown in the output. If upgrading an initialized copy of the demo, run `terraform -chdir=terraform init -upgrade` to refresh the AzureRM provider.
 
 ```bash
 pod_endpoints() {
@@ -97,10 +97,9 @@ kubectl debug -n wireguard-demo "node/$CLIENT_NODE" -it \
   ' -- "$SERVER_NODE_IP" "$CLIENT_IP" "$SERVER_IP" "$CLIENT_NODE_IP"
 ```
 
-Wait for `listening on ...`. In terminal B, **from the demo folder**:
+Wait for `listening on ...`. In terminal B, confirm `kubectl config current-context` shows the lab cluster name before sending traffic:
 
 ```bash
-export KUBECONFIG="$PWD/.kubeconfig"
 SERVER_IP="$(kubectl get pod server -n wireguard-demo -o jsonpath='{.status.podIP}')"
 for request in 1 2 3 4 5; do
   kubectl exec -n wireguard-demo client -- \
@@ -168,16 +167,15 @@ Stop tcpdump and rerun both `show_peer` calls. Check for a recent handshake and 
 
 ## Cleanup
 
-The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Confirm the subscription, state and resource names first. Stop tcpdump. Deleting the dedicated namespace removes both the workload and all its privileged node-debug pods.
+The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Confirm the subscription, state and resource names first, and stop tcpdump. Destroying the cluster also removes the workload and privileged node-debug pods.
 
 ```bash
-kubectl delete namespace wireguard-demo
 ./cleanup.sh
 az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$RG"
 az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$NODE_RG"
 ```
 
-Both checks should print `false`. The script removes local state, provider files and the lab kubeconfig only after `terraform destroy` succeeds; it retains them on failure so you can retry. If you used the original instructions, it also removes the matching legacy context from your default kubeconfig when both its name and API endpoint match the cluster recorded in Terraform state. If you manually added the context to a different kubeconfig, remove it from that file after confirming the context belongs to this lab. If provisioning failed before the namespace was created, set `ARM_SUBSCRIPTION_ID` to the subscription shown before Terraform started and run `cleanup.sh` without the namespace step. Unset `KUBECONFIG` in both terminals when finished. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
+Both checks should print `false`. After `terraform destroy` succeeds, the script removes the matching lab context from `~/.kube/config` and deletes its cluster and user entries only if no remaining context uses them. It clears the current context if it was the lab, so select your next context explicitly. It also removes local Terraform state, provider files, and any old demo-local kubeconfig. If destroy fails, those files and entries are retained so you can retry. If provisioning failed before the script printed the export command, set `ARM_SUBSCRIPTION_ID` to the subscription shown before Terraform started. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
 
 ## Troubleshooting
 

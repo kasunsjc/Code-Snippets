@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$SCRIPT_DIR/terraform"
-export KUBECONFIG="$SCRIPT_DIR/.kubeconfig"
+export KUBECONFIG="$HOME/.kube/config"
 umask 077
 
 for tool in terraform az kubectl jq; do
@@ -29,7 +29,7 @@ if [[ "$aks_update_help" != *--acns-transit-encryption-type* ]]; then
   exit 1
 fi
 
-if [[ -e "$TF_DIR/terraform.tfstate" || -e "$KUBECONFIG" ]]; then
+if [[ -e "$TF_DIR/terraform.tfstate" || -e "$SCRIPT_DIR/.kubeconfig" ]]; then
   echo "This setup requires a fresh lab. Inspect the existing state and use cleanup.sh before starting again." >&2
   exit 1
 fi
@@ -55,11 +55,14 @@ if ! jq -e '
   exit 1
 fi
 
+mkdir -p "$HOME/.kube"
 az aks get-credentials --subscription "$ARM_SUBSCRIPTION_ID" \
-  --resource-group "$resource_group" --name "$cluster_name" --file "$KUBECONFIG"
-kubectl apply -f "$SCRIPT_DIR/workload.yaml"
-kubectl wait -n wireguard-demo --for=condition=Ready pod/server pod/client --timeout=300s
-kubectl get pods -n wireguard-demo -o wide
+  --resource-group "$resource_group" --name "$cluster_name" --file "$KUBECONFIG" \
+  --context "$cluster_name"
+kubectl config use-context "$cluster_name"
+kubectl --context "$cluster_name" apply -f "$SCRIPT_DIR/workload.yaml"
+kubectl --context "$cluster_name" wait -n wireguard-demo --for=condition=Ready pod/server pod/client --timeout=300s
+kubectl --context "$cluster_name" get pods -n wireguard-demo -o wide
 
-printf '\nBaseline workload ready. Run:\n  export KUBECONFIG=%q\n  export ARM_SUBSCRIPTION_ID=%q\n' \
-  "$KUBECONFIG" "$ARM_SUBSCRIPTION_ID"
+printf '\nBaseline workload ready. kubectl context: %s (%s).\nRun:\n  export ARM_SUBSCRIPTION_ID=%q\n' \
+  "$cluster_name" "$KUBECONFIG" "$ARM_SUBSCRIPTION_ID"
