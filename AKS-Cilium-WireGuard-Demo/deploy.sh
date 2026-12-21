@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$SCRIPT_DIR/terraform"
-export KUBECONFIG="$HOME/.kube/config"
+unset KUBECONFIG
 umask 077
 
 for tool in terraform az kubectl jq; do
@@ -40,22 +40,17 @@ terraform -chdir="$TF_DIR" apply
 
 resource_group="$(terraform -chdir="$TF_DIR" output -raw resource_group_name)"
 cluster_name="$(terraform -chdir="$TF_DIR" output -raw cluster_name)"
-profile="$(az aks show --subscription "$ARM_SUBSCRIPTION_ID" \
+az aks show --subscription "$ARM_SUBSCRIPTION_ID" \
   --resource-group "$resource_group" --name "$cluster_name" \
-  --query '{version:kubernetesVersion,network:networkProfile}' --output json)"
+  --query '{version:kubernetesVersion,network:networkProfile}' --output json | jq '
+    if (.network | .networkPlugin == "azure" and .networkPluginMode == "overlay"
+        and .networkDataplane == "cilium" and .advancedNetworking.security != null
+        and ((.advancedNetworking.security.transitEncryption.type // "None") | ascii_downcase == "none"))
+    then .network |= {networkPlugin, networkPluginMode, networkDataplane, advancedNetworking}
+    else error("Expected Azure CNI Overlay with Cilium, ACNS security and transit encryption off.")
+    end
+  '
 
-jq '{version, network: (.network | {networkPlugin, networkPluginMode, networkDataplane, advancedNetworking})}' \
-  <<< "$profile"
-if ! jq -e '
-  .network | .networkPlugin == "azure" and .networkPluginMode == "overlay"
-  and .networkDataplane == "cilium" and (.advancedNetworking.security != null)
-  and ((.advancedNetworking.security.transitEncryption.type // "None") | ascii_downcase == "none")
-' <<< "$profile" >/dev/null; then
-  echo "Expected Azure CNI Overlay with Cilium, ACNS security and transit encryption off." >&2
-  exit 1
-fi
-
-mkdir -p "$HOME/.kube"
 az aks get-credentials --subscription "$ARM_SUBSCRIPTION_ID" \
   --resource-group "$resource_group" --name "$cluster_name" --context "$cluster_name"
 kubectl config use-context "$cluster_name"
@@ -63,5 +58,5 @@ kubectl --context "$cluster_name" apply -f "$SCRIPT_DIR/workload.yaml"
 kubectl --context "$cluster_name" wait -n wireguard-demo --for=condition=Ready pod/server pod/client --timeout=300s
 kubectl --context "$cluster_name" get pods -n wireguard-demo -o wide
 
-printf '\nBaseline workload ready. kubectl context: %s (%s).\nRun:\n  export ARM_SUBSCRIPTION_ID=%q\n' \
-  "$cluster_name" "$KUBECONFIG" "$ARM_SUBSCRIPTION_ID"
+printf '\nBaseline workload ready. kubectl context: %s (~/.kube/config).\nRun:\n  export ARM_SUBSCRIPTION_ID=%q\n' \
+  "$cluster_name" "$ARM_SUBSCRIPTION_ID"

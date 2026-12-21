@@ -53,7 +53,7 @@ cd AKS-Cilium-WireGuard-Demo
 ./deploy.sh
 ```
 
-Check the subscription shown by the script before approving Terraform. The script adds the AKS credentials to `~/.kube/config` and selects the lab context. If your terminal has a `KUBECONFIG` override (including from an earlier version of this demo), run `unset KUBECONFIG` to use the default file. Run the printed `export ARM_SUBSCRIPTION_ID=...` command to pin the subscription for the remaining steps.
+Check the subscription shown by the script before approving Terraform. Both scripts use `~/.kube/config`, ignoring any inherited `KUBECONFIG` override. Deployment adds the AKS credentials and selects the lab context. If your terminal has its own override, run `unset KUBECONFIG` there before running the walkthrough's `kubectl` commands. Run the printed `export ARM_SUBSCRIPTION_ID=...` command to pin the subscription for the remaining steps.
 
 ```bash
 RG="$(terraform -chdir=terraform output -raw resource_group_name)"

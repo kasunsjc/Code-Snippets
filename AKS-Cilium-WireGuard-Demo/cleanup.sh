@@ -3,8 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$SCRIPT_DIR/terraform"
-kubeconfig="$HOME/.kube/config"
-kube=(kubectl --kubeconfig "$kubeconfig")
+unset KUBECONFIG
 
 : "${ARM_SUBSCRIPTION_ID:?Set ARM_SUBSCRIPTION_ID to the subscription used for deployment.}"
 read -r -p "Destroy all Azure resources in this demo's state in subscription $ARM_SUBSCRIPTION_ID? (y/N) " confirm
@@ -14,24 +13,21 @@ if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
 fi
 
 context_entry=""
-if [[ -f "$kubeconfig" ]]; then
+if [[ -f "$HOME/.kube/config" ]]; then
   # Match the API endpoint as well as the context name to avoid deleting a namesake.
-  cluster="$(terraform -chdir="$TF_DIR" show -json | jq -r '
+  lab="$(terraform -chdir="$TF_DIR" show -json | jq -c '
     .values.root_module.resources[]?
     | select(.address == "azurerm_kubernetes_cluster.this" and (.values.fqdn // "") != "")
-    | [.values.name, .values.fqdn] | @tsv
+    | .values | {name, fqdn}
   ')"
-  if [[ -n "$cluster" ]]; then
-    IFS=$'\t' read -r cluster_name fqdn <<< "$cluster"
-    context_entry="$("${kube[@]}" config view -o json |
-      jq -r --arg name "$cluster_name" --arg server "https://$fqdn" '
-        . as $config
-        | .contexts[]?
-        | select(.name == $name)
-        | .context.cluster as $cluster
-        | select(any($config.clusters[]?;
-            .name == $cluster and (.cluster.server | rtrimstr(":443")) == $server))
-        | [.name, .context.cluster, (.context.user // "")] | @tsv
+  if [[ -n "$lab" ]]; then
+    context_entry="$(kubectl config view -o json | jq -r --argjson lab "$lab" '
+      .clusters as $clusters
+      | .contexts[]? | select(.name == $lab.name)
+      | .context.cluster as $cluster
+      | select(any($clusters[]?;
+          .name == $cluster and (.cluster.server | rtrimstr(":443")) == ("https://" + $lab.fqdn)))
+      | [.name, $cluster, (.context.user // "")] | @tsv
       ')"
   fi
 fi
@@ -40,19 +36,19 @@ terraform -chdir="$TF_DIR" destroy
 
 if [[ -n "$context_entry" ]]; then
   IFS=$'\t' read -r context cluster_entry user_entry <<< "$context_entry"
-  "${kube[@]}" config delete-context "$context"
-  remaining="$("${kube[@]}" config view -o json)"
+  kubectl config delete-context "$context"
+  remaining="$(kubectl config view -o json)"
   if [[ "$(jq -r '."current-context"' <<< "$remaining")" == "$context" ]]; then
-    "${kube[@]}" config unset current-context
+    kubectl config unset current-context
   fi
   if [[ "$(jq -r --arg name "$cluster_entry" 'any(.contexts[]?; .context.cluster == $name)' <<< "$remaining")" == false ]]; then
-    "${kube[@]}" config delete-cluster "$cluster_entry"
+    kubectl config delete-cluster "$cluster_entry"
   fi
   if [[ -n "$user_entry" &&
         "$(jq -r --arg name "$user_entry" '
           any(.users[]?; .name == $name) and (any(.contexts[]?; .context.user == $name) | not)
         ' <<< "$remaining")" == true ]]; then
-    "${kube[@]}" config delete-user "$user_entry"
+    kubectl config delete-user "$user_entry"
   fi
 fi
 
