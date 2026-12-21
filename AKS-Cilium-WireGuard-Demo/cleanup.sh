@@ -5,7 +5,26 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$SCRIPT_DIR/terraform"
 unset KUBECONFIG
 
-: "${ARM_SUBSCRIPTION_ID:?Set ARM_SUBSCRIPTION_ID to the subscription used for deployment.}"
+lab="$(terraform -chdir="$TF_DIR" show -json | jq -c '
+  [.values.root_module.resources[]? | .values] as $resources
+  | {
+      subscriptions: ([$resources[].id | strings | split("/")
+        | select(.[1] == "subscriptions") | .[2] | select(length > 0) | ascii_downcase] | unique),
+      cluster: (first(.values.root_module.resources[]?
+        | select(.address == "azurerm_kubernetes_cluster.this") | .values | {name, fqdn}) // {})
+    }
+')"
+subscription_id="$(jq -er '
+  .subscriptions
+  | if length == 1 then .[0] else error("Expected one Azure subscription in the demo Terraform state; nothing was destroyed.") end
+' <<< "$lab")"
+if [[ -n "${ARM_SUBSCRIPTION_ID:-}" ]] &&
+   [[ "$(jq -nr --arg id "$ARM_SUBSCRIPTION_ID" '$id | ascii_downcase')" != "$subscription_id" ]]; then
+  echo "ARM_SUBSCRIPTION_ID does not match the demo state ($subscription_id). Unset it or use the recorded subscription." >&2
+  exit 1
+fi
+export ARM_SUBSCRIPTION_ID="$subscription_id"
+
 read -r -p "Destroy all Azure resources in this demo's state in subscription $ARM_SUBSCRIPTION_ID? (y/N) " confirm
 if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
   echo "Aborted."
@@ -15,21 +34,16 @@ fi
 context_entry=""
 if [[ -f "$HOME/.kube/config" ]]; then
   # Match the API endpoint as well as the context name to avoid deleting a namesake.
-  lab="$(terraform -chdir="$TF_DIR" show -json | jq -c '
-    .values.root_module.resources[]?
-    | select(.address == "azurerm_kubernetes_cluster.this" and (.values.fqdn // "") != "")
-    | .values | {name, fqdn}
+  context_entry="$(kubectl config view -o json | jq -r --argjson lab "$lab" '
+    $lab.cluster as $target
+    | select(($target.fqdn // "") != "")
+    | .clusters as $clusters
+    | .contexts[]? | select(.name == $target.name)
+    | .context.cluster as $cluster
+    | select(any($clusters[]?;
+        .name == $cluster and (.cluster.server | rtrimstr(":443")) == ("https://" + $target.fqdn)))
+    | [.name, $cluster, (.context.user // "")] | @tsv
   ')"
-  if [[ -n "$lab" ]]; then
-    context_entry="$(kubectl config view -o json | jq -r --argjson lab "$lab" '
-      .clusters as $clusters
-      | .contexts[]? | select(.name == $lab.name)
-      | .context.cluster as $cluster
-      | select(any($clusters[]?;
-          .name == $cluster and (.cluster.server | rtrimstr(":443")) == ("https://" + $lab.fqdn)))
-      | [.name, $cluster, (.context.user // "")] | @tsv
-      ')"
-  fi
 fi
 
 terraform -chdir="$TF_DIR" destroy

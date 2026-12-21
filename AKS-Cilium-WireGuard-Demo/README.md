@@ -167,15 +167,20 @@ Stop tcpdump and rerun both `show_peer` calls. Check for a recent handshake and 
 
 ## Cleanup
 
-The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Confirm the subscription, state and resource names first, and stop tcpdump. Destroying the cluster also removes the workload and privileged node-debug pods.
+The following destroys **everything in this demo's Terraform state**, including the AKS cluster and resource group. Stop tcpdump first. Cleanup reads the subscription from Terraform state, so no `ARM_SUBSCRIPTION_ID` export is needed. It shows the subscription before asking for confirmation and refuses to proceed if an existing override points elsewhere.
 
 ```bash
 ./cleanup.sh
+```
+
+If you still have `ARM_SUBSCRIPTION_ID`, `RG`, and `NODE_RG` from the setup terminal, verify that both resource groups are gone:
+
+```bash
 az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$RG"
 az group exists --subscription "$ARM_SUBSCRIPTION_ID" --name "$NODE_RG"
 ```
 
-Both checks should print `false`. After `terraform destroy` succeeds, the script removes the matching lab context from `~/.kube/config` and deletes its cluster and user entries only if no remaining context uses them. It clears the current context if it was the lab, so select your next context explicitly. It also removes local Terraform state, provider files, and any old demo-local kubeconfig. If destroy fails, those files and entries are retained so you can retry. If provisioning failed before the script printed the export command, set `ARM_SUBSCRIPTION_ID` to the subscription shown before Terraform started. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
+Both checks should print `false`. After `terraform destroy` succeeds, the script removes the matching lab context from `~/.kube/config` and deletes its cluster and user entries only if no remaining context uses them. It clears the current context if it was the lab, so select your next context explicitly. It also removes local Terraform state, provider files, and any old demo-local kubeconfig. If destroy fails, those files and entries are retained so you can retry. Remove any locally saved capture output; never commit captures, kubeconfig, or state.
 
 ## Troubleshooting
 
