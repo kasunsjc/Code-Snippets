@@ -4,6 +4,36 @@ Compare cross-node pod traffic before and after enabling AKS Cilium WireGuard en
 
 This lab provisions its own Azure CNI Overlay AKS cluster with Cilium and ACNS security using the Terraform configuration in this folder. It sends deliberately non-sensitive HTTP traffic directly between two pods. Capture on the **source node's network interface**, first without encryption and then with WireGuard enabled. Do not use a production cluster.
 
+## Architecture
+
+<!-- mermaid-checked: no \n, no em-dash/en-dash, no {} in labels, subgraphs are id["label"], arrow labels are double-quoted, all subgraphs closed by end, ids unique -->
+```mermaid
+flowchart LR
+    subgraph Cluster["AKS - Azure CNI Overlay with Cilium and ACNS"]
+        subgraph ClientNode["Linux node 1"]
+            ClientPod["Client pod - curl"]
+            SourceCilium["Cilium dataplane"]
+            SourceNic["Source node network interface"]
+            Capture["Node debug pod - tcpdump"]
+        end
+        subgraph ServerNode["Linux node 2"]
+            DestinationNic["Destination node network interface"]
+            DestinationCilium["Cilium dataplane"]
+            ServerPod["Server pod - BusyBox HTTP"]
+        end
+    end
+
+    ClientPod -->|"HTTP over TCP 8080"| SourceCilium
+    SourceCilium --> SourceNic
+    SourceNic -->|"Before: plaintext TCP 8080"| DestinationNic
+    SourceNic -->|"After: WireGuard UDP 51871"| DestinationNic
+    DestinationNic --> DestinationCilium
+    DestinationCilium -->|"HTTP over TCP 8080"| ServerPod
+    SourceNic -.-> Capture
+```
+
+The client sends the same HTTP request directly to the server pod IP in both runs. `tcpdump` listens on the source node's network interface: before enabling WireGuard, it can read the HTTP marker; afterward, it sees the outer UDP packets between node IPs. The server still receives HTTP after the destination node decrypts the traffic.
+
 ## Prerequisites and limitations
 
 - An Azure subscription with permission and quota for a resource group, two Linux nodes, AKS and ACNS. Use a disposable subscription/resource group and check [AKS pricing](https://azure.microsoft.com/pricing/details/kubernetes-service/) and current ACNS pricing/eligibility in the [ACNS documentation](https://learn.microsoft.com/en-us/azure/aks/advanced-container-networking-services-overview). The Terraform here provisions only the resource group and AKS cluster (two billable Linux nodes); it does not create Azure Monitor or Grafana resources.
