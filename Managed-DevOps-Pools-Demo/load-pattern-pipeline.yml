@@ -1,0 +1,45 @@
+---
+# Simulated weekday workload that gives automatic standby agents a repeatable
+# usage pattern to learn. Cron times are UTC (Sweden is UTC+1 in winter and
+# UTC+2 in summer).
+trigger: none
+pr: none
+
+schedules:
+  - cron: "0 7 * * 1-5"
+    displayName: Weekday morning burst
+    branches:
+      include:
+        - main
+    always: true
+  - cron: "0 11 * * 1-5"
+    displayName: Weekday midday burst
+    branches:
+      include:
+        - main
+    always: true
+  - cron: "0 15 * * 1-5"
+    displayName: Weekday afternoon burst
+    branches:
+      include:
+        - main
+    always: true
+
+pool:
+  name: REPLACE_WITH_POOL_NAME
+
+jobs:
+  - job: simulated_build
+    displayName: Simulated build
+    strategy:
+      parallel: 3
+    timeoutInMinutes: 15
+    steps:
+      - checkout: none
+      - bash: |
+          set -euo pipefail
+          printf 'Job %s of %s on %s (%s)\n' \
+            "$SYSTEM_JOBPOSITIONINPHASE" "$SYSTEM_TOTALJOBSINPHASE" \
+            "$AGENT_NAME" "${BUILD_CRONSCHEDULE_DISPLAYNAME:-manual run}"
+          sleep 300
+        displayName: Simulate five minutes of build work

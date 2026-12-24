@@ -29,7 +29,7 @@ if [[ "$RESOURCE_GROUP_ID" != "/subscriptions/$ARM_SUBSCRIPTION_ID/"* ]]; then
 fi
 
 echo "WARNING: This destroys the demo resource group '$RESOURCE_GROUP' and its contents,"
-echo "and deletes the '$POOL_NAME' agent pool, test repository and pipeline from $ADO_ORG_URL."
+echo "and deletes the '$POOL_NAME' agent pool, test repository and pipelines from $ADO_ORG_URL."
 echo "Active Azure subscription: $ARM_SUBSCRIPTION_ID"
 if ! read -r -p "Continue? (y/N) " confirm || [[ ! "$confirm" =~ ^[Yy]$ ]]; then
   echo "Aborted."
@@ -45,11 +45,13 @@ if [[ "$RESOURCE_GROUP_EXISTS" != false ]]; then
   exit 1
 fi
 
-echo "==> Removing test pipeline and repository '$POOL_NAME'..."
-PIPELINE_ID="$(az rest --resource "$ADO_RESOURCE" --url "$API/build/definitions?name=$POOL_NAME&api-version=7.1" --query "value[0].id" -o tsv || true)"
-if [[ -n "$PIPELINE_ID" ]]; then
-  az rest --method delete --resource "$ADO_RESOURCE" --url "$API/build/definitions/$PIPELINE_ID?api-version=7.1" || echo "Could not delete pipeline '$POOL_NAME'." >&2
-fi
+echo "==> Removing test pipelines and repository '$POOL_NAME'..."
+for PIPELINE_NAME in "$POOL_NAME" "$POOL_NAME-load-pattern" "$POOL_NAME-weekend-pattern"; do
+  PIPELINE_ID="$(az rest --resource "$ADO_RESOURCE" --url "$API/build/definitions?name=$PIPELINE_NAME&api-version=7.1" --query "value[0].id" -o tsv || true)"
+  if [[ -n "$PIPELINE_ID" ]]; then
+    az rest --method delete --resource "$ADO_RESOURCE" --url "$API/build/definitions/$PIPELINE_ID?api-version=7.1" || echo "Could not delete pipeline '$PIPELINE_NAME'." >&2
+  fi
+done
 REPO_ID="$(az rest --resource "$ADO_RESOURCE" --url "$API/git/repositories/$POOL_NAME?api-version=7.1" --query id -o tsv 2>/dev/null || true)"
 if [[ -n "$REPO_ID" ]]; then
   az rest --method delete --resource "$ADO_RESOURCE" --url "$API/git/repositories/$REPO_ID?api-version=7.1" || echo "Could not delete repository '$POOL_NAME'." >&2

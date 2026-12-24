@@ -14,20 +14,42 @@ API="$ADO_ORG_URL/${ADO_PROJECT// /%20}/_apis"
 
 ado() { az rest --resource "$ADO_RESOURCE" --headers Content-Type=application/json "$@"; }
 
-PIPELINE_ID="$(ado --url "$API/build/definitions?name=$POOL_NAME&api-version=7.1" --query "value[0].id" -o tsv)"
-if [[ -z "$PIPELINE_ID" ]]; then
+# Commits a pipeline file (with the pool name filled in) unless it is already in the repo.
+add_file() {
+  local file="$1" head content
+  ado --url "$API/git/repositories/$REPO_ID/items?path=/$file&api-version=7.1" --output none 2>/dev/null && return
+  echo "==> Committing $file with pool '$POOL_NAME'..."
+  head="$(ado --url "$API/git/repositories/$REPO_ID/refs?filter=heads/main&api-version=7.1" --query "value[0].objectId" -o tsv)"
+  content="$(sed "s/REPLACE_WITH_POOL_NAME/$POOL_NAME/" "$SCRIPT_DIR/$file" | base64 | tr -d '\n')"
+  ado --method post --url "$API/git/repositories/$REPO_ID/pushes?api-version=7.1" --output none --body "{\"refUpdates\":[{\"name\":\"refs/heads/main\",\"oldObjectId\":\"${head:-$ZERO_COMMIT}\"}],\"commits\":[{\"comment\":\"Add $file\",\"changes\":[{\"changeType\":\"add\",\"item\":{\"path\":\"/$file\"},\"newContent\":{\"content\":\"$content\",\"contentType\":\"base64encoded\"}}]}]}"
+}
+
+# Prints the pipeline ID, creating the pipeline and authorizing it for the pool if needed.
+ensure_pipeline() {
+  local name="$1" file="$2" id queue_id
+  id="$(ado --url "$API/build/definitions?name=$name&api-version=7.1" --query "value[0].id" -o tsv)"
+  if [[ -z "$id" ]]; then
+    echo "==> Creating pipeline '$name' and authorizing it to use the pool..." >&2
+    id="$(ado --method post --url "$API/pipelines?api-version=7.1" --query id -o tsv --body "{\"name\":\"$name\",\"folder\":\"\\\\\",\"configuration\":{\"type\":\"yaml\",\"path\":\"/$file\",\"repository\":{\"id\":\"$REPO_ID\",\"type\":\"azureReposGit\"}}}")"
+    queue_id="$(ado --url "$API/distributedtask/queues?queueNames=$POOL_NAME&api-version=7.1" --query "value[0].id" -o tsv)"
+    ado --method patch --url "$API/pipelines/pipelinePermissions/queue/$queue_id?api-version=7.1-preview.1" --output none --body "{\"pipelines\":[{\"id\":$id,\"authorized\":true}]}"
+  fi
+  echo "$id"
+}
+
+REPO_ID="$(ado --url "$API/git/repositories/$POOL_NAME?api-version=7.1" --query id -o tsv 2>/dev/null || true)"
+if [[ -z "$REPO_ID" ]]; then
   echo "==> Creating repository '$POOL_NAME' in project '$ADO_PROJECT'..."
   REPO_ID="$(ado --method post --url "$API/git/repositories?api-version=7.1" --body "{\"name\":\"$POOL_NAME\"}" --query id -o tsv)"
-
-  echo "==> Committing azure-pipelines.yml with pool '$POOL_NAME'..."
-  YAML_B64="$(sed "s/REPLACE_WITH_POOL_NAME/$POOL_NAME/" "$SCRIPT_DIR/azure-pipelines.yml" | base64 | tr -d '\n')"
-  ado --method post --url "$API/git/repositories/$REPO_ID/pushes?api-version=7.1" --output none --body "{\"refUpdates\":[{\"name\":\"refs/heads/main\",\"oldObjectId\":\"$ZERO_COMMIT\"}],\"commits\":[{\"comment\":\"Add Managed DevOps Pools demo pipeline\",\"changes\":[{\"changeType\":\"add\",\"item\":{\"path\":\"/azure-pipelines.yml\"},\"newContent\":{\"content\":\"$YAML_B64\",\"contentType\":\"base64encoded\"}}]}]}"
-
-  echo "==> Creating pipeline and authorizing it to use the pool..."
-  PIPELINE_ID="$(ado --method post --url "$API/pipelines?api-version=7.1" --query id -o tsv --body "{\"name\":\"$POOL_NAME\",\"folder\":\"\\\\\",\"configuration\":{\"type\":\"yaml\",\"path\":\"/azure-pipelines.yml\",\"repository\":{\"id\":\"$REPO_ID\",\"type\":\"azureReposGit\"}}}")"
-  QUEUE_ID="$(ado --url "$API/distributedtask/queues?queueNames=$POOL_NAME&api-version=7.1" --query "value[0].id" -o tsv)"
-  ado --method patch --url "$API/pipelines/pipelinePermissions/queue/$QUEUE_ID?api-version=7.1-preview.1" --output none --body "{\"pipelines\":[{\"id\":$PIPELINE_ID,\"authorized\":true}]}"
 fi
+add_file azure-pipelines.yml
+add_file load-pattern-pipeline.yml
+add_file weekend-pattern-pipeline.yml
+PIPELINE_ID="$(ensure_pipeline "$POOL_NAME" azure-pipelines.yml)"
+ensure_pipeline "$POOL_NAME-load-pattern" load-pattern-pipeline.yml >/dev/null
+ensure_pipeline "$POOL_NAME-weekend-pattern" weekend-pattern-pipeline.yml >/dev/null
+echo "  Scheduled pipelines: '$POOL_NAME-load-pattern' (weekdays 07:00, 11:00, 15:00 UTC, 3 jobs)"
+echo "  and '$POOL_NAME-weekend-pattern' (weekends 09:00, 14:00 UTC, 1 job)."
 
 echo "==> Queuing a test run..."
 RUN_ID="$(ado --method post --url "$API/pipelines/$PIPELINE_ID/runs?api-version=7.1" --body '{}' --query id -o tsv)"

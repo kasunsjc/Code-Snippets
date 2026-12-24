@@ -92,13 +92,24 @@ The script uses the active Azure CLI subscription, initializes Terraform, and pr
 After Terraform finishes, `deploy.sh` runs [`run-pipeline.sh`](./run-pipeline.sh), which uses the Azure DevOps REST API with your `az login` identity to:
 
 1. Create an Azure Repos repository named after the pool in the configured project.
-2. Commit [`azure-pipelines.yml`](./azure-pipelines.yml) with `REPLACE_WITH_POOL_NAME` replaced by the pool name.
-3. Create a YAML pipeline with the same name and authorize only that pipeline to use the pool.
-4. Queue a run, print its URL, and wait up to 30 minutes for the result. The script fails if the run doesn't succeed.
+2. Commit [`azure-pipelines.yml`](./azure-pipelines.yml), [`load-pattern-pipeline.yml`](./load-pattern-pipeline.yml), and [`weekend-pattern-pipeline.yml`](./weekend-pattern-pipeline.yml) with `REPLACE_WITH_POOL_NAME` replaced by the pool name.
+3. Create a YAML pipeline for each file (`<pool>`, `<pool>-load-pattern`, `<pool>-weekend-pattern`) and authorize only those pipelines to use the pool.
+4. Queue a run of the `<pool>` test pipeline, print its URL, and wait up to 30 minutes for the result. The script fails if the run doesn't succeed.
 
-Your identity needs permission to create repositories and pipelines in the project (project Contributors have this). Run `./run-pipeline.sh` again at any time to queue another run; it reuses the existing repository and pipeline.
+Your identity needs permission to create repositories and pipelines in the project (project Contributors have this). Run `./run-pipeline.sh` again at any time to queue another run; it reuses the existing repository and pipelines, and adds any that are missing.
 
 The build prints agent name, OS, and architecture, verifies that `Agent OS` is `Linux`, and publishes a `sample-build` artifact containing `hello.txt`. In Project settings → Agent pools → the pool, inspect the agent/job history while the run is active. The agent can disappear after completion because it is stateless.
+
+### Simulated usage pattern for automatic standby
+
+Automatic standby agents predict demand from the pool's job history. Two scheduled pipelines generate a repeatable pattern so you can watch the predictions adapt:
+
+| Pipeline | Schedule (UTC) | Load |
+|---|---|---|
+| `<pool>-load-pattern` | Mon–Fri 07:00, 11:00, 15:00 | 3 parallel jobs, 5 minutes each |
+| `<pool>-weekend-pattern` | Sat–Sun 09:00, 14:00 | 1 job, 5 minutes |
+
+After several days to weeks of history, Managed DevOps Pools should start agents shortly before the weekday bursts and keep fewer agents on weekends. Compare the pool's **Agents** and **Metrics** views in the Azure portal over time. Azure DevOps cron schedules are always in UTC; edit the `cron` values to match your time zone. Each burst runs only as many jobs at once as you have self-hosted parallel jobs. Together the schedules use about one agent-hour per weekday plus the standby agents, so disable the pipelines or run `./cleanup.sh` when you're finished.
 
 ## Troubleshooting
 
