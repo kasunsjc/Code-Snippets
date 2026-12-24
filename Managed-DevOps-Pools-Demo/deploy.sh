@@ -12,7 +12,7 @@ for tool in az terraform; do
 done
 
 if [[ ! -f "$TF_DIR/terraform.tfvars" ]]; then
-  echo "Create terraform/terraform.tfvars using the example in README.md before deploying." >&2
+  echo "Copy terraform/terraform.tfvars.example to terraform/terraform.tfvars and edit it before deploying." >&2
   exit 1
 fi
 

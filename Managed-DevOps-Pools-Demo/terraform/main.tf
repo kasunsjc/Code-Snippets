@@ -1,25 +1,3 @@
-terraform {
-  required_version = ">= 1.7.0"
-
-  required_providers {
-    azurerm = {
-      source  = "hashicorp/azurerm"
-      version = "~> 4.0"
-    }
-    azapi = {
-      source  = "Azure/azapi"
-      version = "~> 2.0"
-    }
-  }
-}
-
-provider "azurerm" {
-  features {}
-  resource_provider_registrations = "none"
-}
-
-provider "azapi" {}
-
 resource "azurerm_resource_group" "demo" {
   name     = var.resource_group_name
   location = var.location
@@ -72,16 +50,4 @@ resource "azapi_resource" "pool" {
       }
     }
   }
-}
-
-output "pool_name" {
-  value = azapi_resource.pool.name
-}
-
-output "resource_group_name" {
-  value = azurerm_resource_group.demo.name
-}
-
-output "resource_group_id" {
-  value = azurerm_resource_group.demo.id
 }

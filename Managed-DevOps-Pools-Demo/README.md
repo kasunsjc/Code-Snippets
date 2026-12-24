@@ -33,26 +33,16 @@ The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable
 
 ## Deploy
 
-From the repository root, enter the demo directory and create the ignored `terraform/terraform.tfvars` file with your own values. Pool names must be available in the Azure DevOps organization; use a unique suffix. Project names can contain spaces. Keep the same file and state for cleanup.
+From the repository root, enter the demo directory and copy the [example variables file](./terraform/terraform.tfvars.example) to the ignored `terraform/terraform.tfvars`. Set your Azure DevOps organization and project, and use a unique suffix for the pool and dedicated resource group. Project names can contain spaces. Keep the same file and state for cleanup.
 
 ```bash
 cd Managed-DevOps-Pools-Demo
-cat > terraform/terraform.tfvars <<'EOF'
-resource_group_name       = "rg-mdp-demo-example"
-location                  = "eastus"
-dev_center_name           = "dc-mdp-demo-example"
-dev_center_project_name   = "dcp-mdp-demo"
-pool_name                 = "mdp-demo-example"
-azure_devops_organization = "your-org-name"
-azure_devops_project      = "your-project-name"
-vm_size                   = "Standard_D2ads_v5"
-maximum_agents            = 1
-EOF
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
 # Edit terraform/terraform.tfvars before continuing.
 ./deploy.sh
 ```
 
-The script uses the active Azure CLI subscription, initializes Terraform, and prints the pool name after applying. Review the plan before approving it: confirm it targets the intended subscription and creates a new, dedicated resource group. Terraform manages the dev center association via the `2024-10-19` pool API; newer APIs can make this association optional. Do not remove the association from a pool managed by this configuration. Provider registration is explicitly manual and is not removed by Terraform.
+The script uses the active Azure CLI subscription, initializes Terraform, and prints the pool name after applying. Review the plan before approving it: confirm it targets the intended subscription and creates a new, dedicated resource group. AzureRM manages the resource group, dev center, and project. AzAPI manages the pool with the `2024-10-19` API to preserve the explicit `CreatorOnly` pool permissions. Both providers leave resource provider registration to the prerequisite steps.
 
 ## Run and verify
 
