@@ -5,7 +5,7 @@ Welcome to the **Code Snippets Repository**! This repository contains sample cod
 <!-- AUTO-GENERATED CONTENT BELOW - DO NOT EDIT MANUALLY -->
 <!-- Last updated by GitHub Actions -->
 
-> **30 examples** | Kubernetes: 23 | Docker: 4 | Azure: 1 | *Last Updated: December 2026*
+> **31 examples** | Kubernetes: 23 | Docker: 4 | Azure: 1 | *Last Updated: December 2026*
 
 ## 📝 Related Blog Posts
 
@@ -60,6 +60,7 @@ articles linked below.
 | 28 | [Docker-Sandboxes-Demo](./Docker-Sandboxes-Demo/) | > **Experimental Feature** - Requires Docker Desktop 4.50 or later | Docker |
 | 29 | [Docker-Scout](./Docker-Scout/) | Detect and remediate vulnerabilities in your container images with Docker Scout. | Docker |
 | 30 | [Falco-AKS-Sentinel](./Falco-AKS-Sentinel/) | This repository contains the complete Infrastructure as Code (IaC) and configuration for demonstr... | Other |
+| 31 | [Managed-DevOps-Pools-Demo](./Managed-DevOps-Pools-Demo/) | Provision a Managed DevOps Pool and run a sample Azure Pipelines build on it. | Other |
 
 ---
 
@@ -136,6 +137,8 @@ articles linked below.
   - 📄 README: Yes | 📁 Files: 16
 - **[Falco-AKS-Sentinel](./Falco-AKS-Sentinel/)** — This repository contains the complete Infrastructure as Code (IaC) and configuration for demonstrating Falco runtime security on Azure Kubernetes Service (AKS) with Azure Sentinel integration.
   - 📄 README: Yes | 📁 Files: 17
+- **[Managed-DevOps-Pools-Demo](./Managed-DevOps-Pools-Demo/)** — Provision a Managed DevOps Pool and run a sample Azure Pipelines build on it.
+  - 📄 README: Yes | 📁 Files: 5
 
 ---
 
