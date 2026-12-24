@@ -34,4 +34,5 @@ POOL_NAME="$(terraform -chdir="$TF_DIR" output -raw pool_name)"
 echo "==> Deployment complete"
 echo "  Resource group : $RESOURCE_GROUP"
 echo "  Linux pool     : $POOL_NAME"
-echo "Set pool.name to '$POOL_NAME' in azure-pipelines.yml, then authorize and run the pipeline as described in README.md."
+
+"$SCRIPT_DIR/run-pipeline.sh"

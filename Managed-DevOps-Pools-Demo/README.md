@@ -20,11 +20,14 @@ flowchart LR
     subgraph ADO["Azure DevOps organization"]
         subgraph Project["Azure DevOps project"]
             AgentPool["Agent pool - same name as the pool"]
-            Pipeline["Sample pipeline - azure-pipelines.yml"]
+            Repo["Test repository - azure-pipelines.yml"]
+            Pipeline["Test pipeline"]
         end
     end
 
     User -->|"deploy.sh / Terraform"| RG
+    User -->|"run-pipeline.sh - REST API"| Repo
+    Repo --> Pipeline
     DevCenter --> DCProject --> Pool
     Pool -->|"Registers using the deployer's identity"| AgentPool
     Pipeline -->|"pool.name"| AgentPool
@@ -84,10 +87,16 @@ The script uses the active Azure CLI subscription, initializes Terraform, and pr
 
 ## Run and verify
 
-1. Copy [`azure-pipelines.yml`](./azure-pipelines.yml) into a repository accessible to the target Azure DevOps project. Replace `REPLACE_WITH_POOL_NAME` with the pool name printed by `./deploy.sh` and commit it. The example has manual triggers and targets `pool.name`, not `vmImage`.
-2. In Azure DevOps, select the target project → **Pipelines** → **New pipeline**, select the repository, and choose **Existing Azure Pipelines YAML file** with that path. Save and run it.
-3. If prompted, select **Permit** to authorize this pipeline. A project pool administrator can instead use Project settings → Agent pools → the pool → **Pipeline permissions** to authorize the individual pipeline. Avoid granting access to all pipelines. If the pool is missing, check the exact organization/project and permissions.
-4. Open the run's job log. The build prints agent name, OS, and architecture, verifies that `Agent OS` is `Linux`, and publishes a `sample-build` artifact containing `hello.txt`. In Project settings → Agent pools → the pool, inspect the agent/job history while the run is active. The agent can disappear after completion because it is stateless.
+After Terraform finishes, `deploy.sh` runs [`run-pipeline.sh`](./run-pipeline.sh), which uses the Azure DevOps REST API with your `az login` identity to:
+
+1. Create an Azure Repos repository named after the pool in the configured project.
+2. Commit [`azure-pipelines.yml`](./azure-pipelines.yml) with `REPLACE_WITH_POOL_NAME` replaced by the pool name.
+3. Create a YAML pipeline with the same name and authorize only that pipeline to use the pool.
+4. Queue a run, print its URL, and wait up to 30 minutes for the result. The script fails if the run doesn't succeed.
+
+Your identity needs permission to create repositories and pipelines in the project (project Contributors have this). Run `./run-pipeline.sh` again at any time to queue another run; it reuses the existing repository and pipeline.
+
+The build prints agent name, OS, and architecture, verifies that `Agent OS` is `Linux`, and publishes a `sample-build` artifact containing `hello.txt`. In Project settings → Agent pools → the pool, inspect the agent/job history while the run is active. The agent can disappear after completion because it is stateless.
 
 ## Troubleshooting
 
@@ -111,7 +120,7 @@ From the demo directory, select the same Azure CLI subscription used for deploym
 ./cleanup.sh
 ```
 
-The script asks for confirmation, runs `terraform destroy`, and and verifies that the Azure resource group is gone. Deleting the Azure pool resource does **not** remove the agent pool from Azure DevOps, so the script then deletes the organization agent pool with the same name through the Azure DevOps REST API, using your `az login` identity (requires **Administrator** on that agent pool, which the creator has). Finally it removes local state, its backup, and `.terraform/`. It keeps `terraform.tfvars` and `.terraform.lock.hcl` for reuse. If the agent pool can't be deleted, remove it in Organization settings → Agent pools. Delete the sample pipeline and its artifact/run in Azure DevOps if no longer needed. These pipeline objects, provider registrations, quota grants, and the pre-existing organization/project/repository are not Terraform resources.
+The script asks for confirmation, runs `terraform destroy`, and verifies that the Azure resource group is gone. Deleting the Azure pool resource does **not** remove the agent pool from Azure DevOps, so the script then deletes the test pipeline and repository and the organization agent pool with the same name through the Azure DevOps REST API, using your `az login` identity (requires **Administrator** on that agent pool, which the creator has). Finally it removes local state, its backup, and `.terraform/`. It keeps `terraform.tfvars` and `.terraform.lock.hcl` for reuse. If anything in Azure DevOps can't be deleted, the script prints a warning; remove it manually (deleted repositories go to the project's repository recycle bin). Provider registrations, quota grants, and the pre-existing organization/project/repository are not Terraform resources.
 
 Never delete state after a failed destroy. If cleanup stops because Terraform has no resource group outputs (for example after an interrupted deployment), check the state with `terraform -chdir=terraform state list` and review `terraform -chdir=terraform plan -destroy` with `ARM_SUBSCRIPTION_ID` set to the deployment subscription. If the plan still shows demo resources, run `terraform -chdir=terraform destroy` with the same subscription and variables. Check that `az group exists --name "<resource-group-name>"` returns `false` in that subscription before deleting local files manually.
 
