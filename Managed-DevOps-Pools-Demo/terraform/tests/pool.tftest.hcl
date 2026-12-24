@@ -1,0 +1,36 @@
+mock_provider "azurerm" {}
+mock_provider "azapi" {}
+
+variables {
+  resource_group_name       = "rg-mdp-test"
+  dev_center_name           = "dc-mdp-test"
+  dev_center_project_name   = "project-mdp-test"
+  pool_name                 = "mdp-test"
+  azure_devops_organization = "example"
+  azure_devops_project      = "Example Project"
+}
+
+run "pool_configuration" {
+  command = plan
+
+  assert {
+    condition = (
+      azapi_resource.pool.body.properties.maximumConcurrency == 1 &&
+      azapi_resource.pool.body.properties.organizationProfile.organizations[0].projects == ["Example Project"] &&
+      azapi_resource.pool.body.properties.agentProfile.kind == "Stateless" &&
+      !contains(keys(azapi_resource.pool.body.properties.agentProfile), "resourcePredictionsProfile") &&
+      azapi_resource.pool.body.properties.fabricProfile.images[0].wellKnownImageName == "windows-2022"
+    )
+    error_message = "The pool must use the requested project, one stateless agent, no standby, and the prebuilt Windows image."
+  }
+}
+
+run "reject_invalid_capacity" {
+  command = plan
+
+  variables {
+    maximum_agents = 0
+  }
+
+  expect_failures = [var.maximum_agents]
+}

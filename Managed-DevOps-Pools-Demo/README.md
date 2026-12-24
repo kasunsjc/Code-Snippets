@@ -1,0 +1,102 @@
+# Managed DevOps Pools build agents
+
+Provision a Managed DevOps Pool and run a sample Azure Pipelines build on it.
+
+## What this creates
+
+Terraform creates a **new dedicated resource group**, dev center, dev center project, and Managed DevOps Pool. The pool is made available to one existing Azure DevOps project. It uses Microsoft's prebuilt Azure Pipelines `windows-2022` image, so no custom image or provisioning script is needed. The image tracks the latest version; software can change over time.
+
+The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable for this simple build. Choose a [supported region and VM size](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/regions) with available quota; `eastus` is only an example. Agents are **stateless** (discarded after each job), with at most one agent by default. Jobs beyond that limit wait. There are **no standby agents**: agents start on demand, often taking 5–10 minutes. [Standby scaling](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-scaling) can reduce queue time but incurs charges while idle; stateful agents can reuse caches but retain state between jobs. Increasing maximum agents needs corresponding quota and parallel jobs.
+
+## Prerequisites
+
+- An Azure subscription and Azure DevOps Services organization connected to the same Microsoft Entra tenant as the deployer, plus an existing project and repository. Use a unique new resource group name: destroying the demo deletes **everything** in it. Do not use a shared resource group.
+- Azure CLI, Terraform >= 1.7, and access to download the AzureRM and AzAPI providers. Sign in interactively as the Azure DevOps member who creates the pool. This demo uses the Azure CLI session, not a PAT or service connection.
+- Azure **Contributor** at a scope that permits creating the resource group, dev center, project, and pool. The pool alone can be managed with the narrower **DevOps Infrastructure Contributor** role; subscription-level provider registration also requires `*/register/action`. Ask an administrator to register providers if needed. See [permissions and prerequisites](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/prerequisites).
+- The deployer must be an organization member, a member of the target project, and have **Administrator** or **Creator** project-level agent pool permissions. For subsequent pool updates, the deployer also needs **Administrator** on the organization-level agent pool. Pool administrators must authorize the sample pipeline to use it.
+- Register `Microsoft.DevOpsInfrastructure` and `Microsoft.DevCenter` in the subscription; also ensure `Microsoft.Compute` is registered. Wait until each reports `Registered`:
+
+  ```bash
+  az login
+  az account set --subscription "<subscription-id-or-name>"
+  az account show --output table
+  az provider register --namespace Microsoft.DevOpsInfrastructure
+  az provider register --namespace Microsoft.DevCenter
+  az provider register --namespace Microsoft.Compute
+  az provider show --namespace Microsoft.DevOpsInfrastructure --query registrationState -o tsv
+  az provider show --namespace Microsoft.DevCenter --query registrationState -o tsv
+  az provider show --namespace Microsoft.Compute --query registrationState -o tsv
+  ```
+
+- In Azure portal **Quotas**, select **Managed DevOps Pools**, the region, and the chosen VM family. Ensure sufficient regional quota for the VM's vCPUs × maximum agents; this is separate from ordinary Compute quota. Request an increase if necessary. Check SKU availability in the chosen region.
+- An available Azure DevOps **self-hosted parallel job** in Organization settings → Pipelines → Parallel jobs. This organization-wide limit is shared with other self-hosted pipelines and is separate from maximum agents. See [pricing and parallel jobs](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/pricing).
+
+## Deploy
+
+From the repository root, enter the Terraform directory and create the ignored `terraform.tfvars` file with your own values. Pool names must be available in the Azure DevOps organization; use a unique suffix. Project names can contain spaces. Keep the same file and state for cleanup.
+
+```bash
+cd Managed-DevOps-Pools-Demo/terraform
+export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+cat > terraform.tfvars <<'EOF'
+resource_group_name       = "rg-mdp-demo-example"
+location                  = "eastus"
+dev_center_name           = "dc-mdp-demo-example"
+dev_center_project_name   = "dcp-mdp-demo"
+pool_name                 = "mdp-demo-example"
+azure_devops_organization = "your-org-name"
+azure_devops_project      = "your-project-name"
+vm_size                   = "Standard_D2ads_v5"
+maximum_agents            = 1
+EOF
+# Edit terraform.tfvars before continuing.
+terraform init
+terraform plan
+terraform apply
+terraform output -raw pool_name
+```
+
+Confirm the plan targets the intended subscription and creates a new, dedicated resource group. Terraform manages the dev center association via the `2024-10-19` pool API; newer APIs can make this association optional. Do not remove the association from a pool managed by this configuration. Provider registration is explicitly manual and is not removed by Terraform.
+
+## Run and verify
+
+1. Copy `Managed-DevOps-Pools-Demo/azure-pipelines.yml` into a repository accessible to the target Azure DevOps project. Replace `REPLACE_WITH_POOL_NAME` with the exact `terraform output -raw pool_name` value and commit it. The example has manual triggers and targets `pool.name`, not `vmImage`.
+2. In Azure DevOps, select the target project → **Pipelines** → **New pipeline**, select the repository, and choose **Existing Azure Pipelines YAML file** with that path. Save and run it.
+3. If prompted, select **Permit** to authorize this pipeline. A project pool administrator can instead use Project settings → Agent pools → the pool → **Pipeline permissions** to authorize the individual pipeline. Avoid granting access to all pipelines. If the pool is missing, check the exact organization/project and permissions.
+4. Open the run's job log. The build prints agent name, OS, and architecture, and publishes a `sample-build` artifact containing `hello.txt`. In Project settings → Agent pools → the pool, inspect the agent/job history while the run is active. The agent can disappear after completion because it is stateless.
+
+## Troubleshooting
+
+- **Provider registration or deployment denied:** confirm the selected subscription and provider registration states, Azure role scope, Azure DevOps organization/project membership, and project pool permissions above. Role and registration changes may take time to propagate. Review the Azure deployment error and pool provisioning state before retrying.
+- **Quota or SKU unavailable:** check the Managed DevOps Pools quota for the region and VM family (not just Compute quota); request more or choose another supported region/SKU. Pool name conflicts require another pool name.
+- **Pool not found or pipeline unauthorized:** confirm the YAML pool name, the configured organization and project, and project pool visibility. Permit the individual pipeline as above. Pool creator/admin permissions and pipeline use permissions are different.
+- **Job stays queued:** check available self-hosted parallel jobs, maximum agents, active jobs and quota. With no standby the first agent needs time to provision; inspect the pool's Azure provisioning status and Azure DevOps job diagnostics if it remains queued.
+
+## Cost and security
+
+Charges include VM compute while agents are provisioned, OS disk/storage and possible network egress, plus any paid Azure DevOps self-hosted parallel jobs. For an estimate, multiply the selected VM's regional hourly rate by expected agent hours, then add storage, egress, and extra parallel-job charges; the actual bill depends on region, SKU, usage and pricing. Use the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) and [Managed DevOps Pools pricing](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/pricing). No standby reduces idle cost but does not make running builds free. Destroy promptly.
+
+Only the creator is configured as pool administrator and only the named project is selected. Restrict repository write access and pipeline authorization: code executed by an agent is trusted with the job's permissions. Do not put credentials in YAML, tfvars, output, or logs. Use scoped service connections and secret variables/Key Vault if a real build needs them. Terraform state can contain sensitive metadata: keep it private and out of Git; use encrypted remote state with access controls for shared use. `terraform.tfvars` is ignored, but arbitrary `.tfvars` filenames are not.
+
+## Clean up
+
+From the same Terraform directory, with the same subscription, variables and state:
+
+```bash
+az account show --output table
+export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+RG_NAME="$(terraform output -raw resource_group_name)"
+terraform destroy
+az group exists --name "$RG_NAME"
+```
+
+Verify that the last command returns `false`. If using a new shell after destroy, get the actual resource group name from `terraform.tfvars` instead. Also check the Azure portal for the pool and dev center, and Azure DevOps organization/project agent pools for any remaining entry; if an entry remains, remove it only after confirming it belongs to this demo. Delete the sample pipeline and its artifact/run in Azure DevOps if no longer needed. These pipeline objects, provider registrations, quota grants, and the pre-existing organization/project/repository are not Terraform resources.
+
+Once removal is confirmed, delete `terraform.tfstate`, `terraform.tfstate.backup`, `.terraform/`, `.terraform.lock.hcl`, and the local `terraform.tfvars` if no longer needed. Never delete state after a failed destroy; retry using the same state so remaining resources can be identified.
+
+## References
+
+- [Managed DevOps Pools overview](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/)
+- [Create a pool using the Azure portal](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/quickstart-azure-portal)
+- [Configure images](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-images) and [security](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-security)
+- [Pool ARM/AzAPI schema](https://learn.microsoft.com/en-us/azure/templates/microsoft.devopsinfrastructure/2024-10-19/pools)
