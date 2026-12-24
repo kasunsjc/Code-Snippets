@@ -22,9 +22,9 @@ run "pool_configuration" {
       azapi_resource.pool.body.properties.agentProfile.resourcePredictionsProfile.kind == "Automatic" &&
       azapi_resource.pool.body.properties.agentProfile.resourcePredictionsProfile.predictionPreference == "Balanced" &&
       length(azapi_resource.pool.body.properties.fabricProfile.images) == 1 &&
-      azapi_resource.pool.body.properties.fabricProfile.images[0].wellKnownImageName == "ubuntu-24.04-g2"
+      azapi_resource.pool.body.properties.fabricProfile.images[0].wellKnownImageName == "ubuntu-24.04-g2-nvme"
     )
-    error_message = "The pool must use the requested project, up to 3 stateless agents, automatic Balanced standby, and only the prebuilt Ubuntu 24.04 Gen 2 image."
+    error_message = "The pool must use the requested project, up to 3 stateless agents, automatic Balanced standby, and only the prebuilt Ubuntu 24.04 Gen 2 NVMe image."
   }
 }
 

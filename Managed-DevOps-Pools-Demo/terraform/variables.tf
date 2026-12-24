@@ -47,7 +47,18 @@ variable "azure_devops_project" {
 variable "vm_size" {
   description = "VM SKU for pool agents."
   type        = string
-  default     = "Standard_DS1_v2"
+  default     = "Standard_D2ds_v6"
+}
+
+variable "image_name" {
+  description = "Well-known Ubuntu 24.04 Gen 2 image. Use the -nvme variant for NVMe-only sizes such as Ddsv6."
+  type        = string
+  default     = "ubuntu-24.04-g2-nvme"
+
+  validation {
+    condition     = contains(["ubuntu-24.04-g2", "ubuntu-24.04-g2-nvme"], var.image_name)
+    error_message = "image_name must be ubuntu-24.04-g2 or ubuntu-24.04-g2-nvme."
+  }
 }
 
 variable "maximum_agents" {

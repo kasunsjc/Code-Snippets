@@ -62,7 +62,7 @@ resource "azapi_resource" "pool" {
         kind = "Vmss"
         sku  = { name = var.vm_size }
         images = [{
-          wellKnownImageName = "ubuntu-24.04-g2"
+          wellKnownImageName = var.image_name
           buffer             = "*"
         }]
       }
