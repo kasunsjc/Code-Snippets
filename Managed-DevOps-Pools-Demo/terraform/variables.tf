@@ -51,12 +51,23 @@ variable "vm_size" {
 }
 
 variable "maximum_agents" {
-  description = "Maximum number of agents running concurrently."
+  description = "Maximum number of agents the pool scales out to."
   type        = number
-  default     = 1
+  default     = 10
 
   validation {
     condition     = var.maximum_agents >= 1 && var.maximum_agents <= 10000 && floor(var.maximum_agents) == var.maximum_agents
     error_message = "maximum_agents must be an integer between 1 and 10000."
+  }
+}
+
+variable "prediction_preference" {
+  description = "Automatic standby agent preference, from cost to performance."
+  type        = string
+  default     = "MostCostEffective"
+
+  validation {
+    condition     = contains(["MostCostEffective", "MoreCostEffective", "Balanced", "MorePerformance", "BestPerformance"], var.prediction_preference)
+    error_message = "prediction_preference must be MostCostEffective, MoreCostEffective, Balanced, MorePerformance or BestPerformance."
   }
 }

@@ -15,14 +15,16 @@ run "pool_configuration" {
 
   assert {
     condition = (
-      azapi_resource.pool.body.properties.maximumConcurrency == 1 &&
+      azapi_resource.pool.body.properties.maximumConcurrency == 10 &&
+      azapi_resource.pool.body.properties.organizationProfile.organizations[0].parallelism == 10 &&
       azapi_resource.pool.body.properties.organizationProfile.organizations[0].projects == ["Example Project"] &&
       azapi_resource.pool.body.properties.agentProfile.kind == "Stateless" &&
-      !contains(keys(azapi_resource.pool.body.properties.agentProfile), "resourcePredictionsProfile") &&
+      azapi_resource.pool.body.properties.agentProfile.resourcePredictionsProfile.kind == "Automatic" &&
+      azapi_resource.pool.body.properties.agentProfile.resourcePredictionsProfile.predictionPreference == "MostCostEffective" &&
       length(azapi_resource.pool.body.properties.fabricProfile.images) == 1 &&
       azapi_resource.pool.body.properties.fabricProfile.images[0].wellKnownImageName == "ubuntu-24.04-g2"
     )
-    error_message = "The pool must use the requested project, one stateless agent, no standby, and only the prebuilt Ubuntu 24.04 Gen 2 image."
+    error_message = "The pool must use the requested project, up to 10 stateless agents, automatic MostCostEffective standby, and only the prebuilt Ubuntu 24.04 Gen 2 image."
   }
 }
 
@@ -34,4 +36,14 @@ run "reject_invalid_capacity" {
   }
 
   expect_failures = [var.maximum_agents]
+}
+
+run "reject_invalid_prediction_preference" {
+  command = plan
+
+  variables {
+    prediction_preference = "Fastest"
+  }
+
+  expect_failures = [var.prediction_preference]
 }

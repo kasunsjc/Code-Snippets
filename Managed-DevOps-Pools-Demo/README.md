@@ -12,7 +12,7 @@ flowchart LR
         subgraph RG["Dedicated resource group"]
             DevCenter["Dev center"]
             DCProject["Dev center project"]
-            Pool["Managed DevOps Pool - Ubuntu 24.04 Gen 2, stateless"]
+            Pool["Managed DevOps Pool - Ubuntu 24.04 Gen 2, stateless, autoscale 0-10 + automatic standby"]
         end
         Agents["Microsoft-managed agent VMs"]
     end
@@ -53,7 +53,9 @@ If the deployment succeeds but the pool doesn't appear in Azure DevOps, the iden
 
 Terraform creates a **new dedicated resource group**, dev center, dev center project, and Managed DevOps Pool. The pool is made available to one existing Azure DevOps project. It runs Linux VMs with Microsoft's prebuilt Azure Pipelines Ubuntu 24.04 Gen 2 image (`ubuntu-24.04-g2`), so no custom image or provisioning script is needed. The image tracks the latest version; software can change over time.
 
-The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable for this simple build. Choose a [supported region and VM size](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/regions) with available quota; `eastus` is only an example. Agents are **stateless** (discarded after each job), with at most one agent by default. Jobs beyond that limit wait. There are **no standby agents**: agents start on demand, often taking 5–10 minutes. [Standby scaling](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-scaling) can reduce queue time but incurs charges while idle; stateful agents can reuse caches but retain state between jobs. Increasing maximum agents needs corresponding quota and parallel jobs.
+The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable for this simple build. Choose a [supported region and VM size](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/regions) with available quota; `eastus` is only an example. Agents are **stateless** (discarded after each job); stateful agents can reuse caches but retain state between jobs.
+
+**Autoscaling:** the pool scales from zero up to `maximum_agents` (default 10) as jobs are queued, and jobs beyond that limit wait. It also uses [automatic standby agents](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-scaling): Azure learns from the pool's job history and keeps agents warm ahead of expected demand, so jobs skip the 5–10 minute provisioning wait. `prediction_preference` trades cost for speed, from `MostCostEffective` (the default, fewest idle agents) to `BestPerformance`. Predictions need some job history, so a new pool behaves like on-demand scaling at first. Standby agents are billed while idle. Actual concurrency is also limited by your Azure DevOps self-hosted parallel jobs and Managed DevOps Pools vCPU quota.
 
 ## Prerequisites
 
@@ -104,11 +106,11 @@ The build prints agent name, OS, and architecture, verifies that `Agent OS` is `
 - **Provider registration or deployment denied:** confirm the selected subscription and provider registration states, Azure role scope, Azure DevOps organization/project membership, and project pool permissions above. Role and registration changes may take time to propagate. Review the Azure deployment error and pool provisioning state before retrying.
 - **Quota or SKU unavailable:** check the Managed DevOps Pools quota for the region and VM family (not just Compute quota); request more or choose another supported region/SKU. Pool name conflicts require another pool name.
 - **Pool not found or pipeline unauthorized:** confirm the YAML pool name, the configured organization and project, and project pool visibility. Permit the individual pipeline as above. Pool creator/admin permissions and pipeline use permissions are different.
-- **Job stays queued:** check available self-hosted parallel jobs, maximum agents, active jobs and quota. With no standby the first agent needs time to provision; inspect the pool's Azure provisioning status and Azure DevOps job diagnostics if it remains queued.
+- **Job stays queued:** check available self-hosted parallel jobs, maximum agents, active jobs and quota. Until automatic standby has learned the pool's usage, the first agent needs time to provision; inspect the pool's Azure provisioning status and Azure DevOps job diagnostics if it remains queued.
 
 ## Cost and security
 
-Charges include VM compute while agents are provisioned, OS disk/storage and possible network egress, plus any paid Azure DevOps self-hosted parallel jobs. For an estimate, multiply the selected VM's regional hourly rate by expected agent hours, then add storage, egress, and extra parallel-job charges; the actual bill depends on region, SKU, usage and pricing. Use the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) and [Managed DevOps Pools pricing](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/pricing). No standby reduces idle cost but does not make running builds free. Destroy promptly.
+Charges include VM compute while agents are provisioned, OS disk/storage and possible network egress, plus any paid Azure DevOps self-hosted parallel jobs. For an estimate, multiply the selected VM's regional hourly rate by expected agent hours, then add storage, egress, and extra parallel-job charges; the actual bill depends on region, SKU, usage and pricing. Use the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) and [Managed DevOps Pools pricing](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/pricing). Standby agents add idle VM cost; `MostCostEffective` keeps that to a minimum. Set `maximum_agents` to what you can actually use. Destroy promptly.
 
 Only the creator is configured as pool administrator and only the named project is selected. Restrict repository write access and pipeline authorization: code executed by an agent is trusted with the job's permissions. Do not put credentials in YAML, tfvars, output, or logs. Use scoped service connections and secret variables/Key Vault if a real build needs them. Terraform state can contain sensitive metadata: keep it private and out of Git; use encrypted remote state with access controls for shared use. `terraform.tfvars` is ignored, but arbitrary `.tfvars` filenames are not.
 

@@ -53,6 +53,10 @@ resource "azapi_resource" "pool" {
       }
       agentProfile = {
         kind = "Stateless"
+        resourcePredictionsProfile = {
+          kind                 = "Automatic"
+          predictionPreference = var.prediction_preference
+        }
       }
       fabricProfile = {
         kind = "Vmss"
