@@ -2,6 +2,50 @@
 
 Provision a Managed DevOps Pool and run a sample Azure Pipelines build on it.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    User["Deployer - az login identity"]
+
+    subgraph Azure["Azure subscription"]
+        subgraph RG["Dedicated resource group"]
+            DevCenter["Dev center"]
+            DCProject["Dev center project"]
+            Pool["Managed DevOps Pool - Ubuntu 24.04 Gen 2, stateless"]
+        end
+        Agents["Microsoft-managed agent VMs"]
+    end
+
+    subgraph ADO["Azure DevOps organization"]
+        subgraph Project["Azure DevOps project"]
+            AgentPool["Agent pool - same name as the pool"]
+            Pipeline["Sample pipeline - azure-pipelines.yml"]
+        end
+    end
+
+    User -->|"deploy.sh / Terraform"| RG
+    DevCenter --> DCProject --> Pool
+    Pool -->|"Registers using the deployer's identity"| AgentPool
+    Pipeline -->|"pool.name"| AgentPool
+    AgentPool -->|"Job queued"| Pool
+    Pool -->|"Provisions on demand"| Agents
+    Agents -->|"Runs job and reports results"| Pipeline
+```
+
+Terraform creates the Azure resources. When the pool is created, Managed DevOps Pools uses the deployer's identity to create a matching agent pool in the configured Azure DevOps project. Queued jobs start agent VMs in Microsoft-managed infrastructure. The VMs are not created in your resource group.
+
+## Authentication
+
+This demo uses **your signed-in Azure CLI identity** (`az login`) for both Azure and Azure DevOps. You don't need a personal access token (PAT), service connection, managed identity, or `az devops login`. `deploy.sh` and `cleanup.sh` use the active `az account` subscription, and Terraform authenticates with that same session.
+
+Managed DevOps Pools uses this identity to create the agent pool in Azure DevOps, so **the same user must have access to both Azure and the Azure DevOps organization**:
+
+- **Azure:** permission to create the demo resources in the subscription. See [Prerequisites](#prerequisites).
+- **Azure DevOps:** membership in the organization and target project, plus **Creator** or **Administrator** permission for agent pools in that project. Check these at `https://dev.azure.com/<org>/_settings/users` and in Project settings → Agent pools → Security.
+
+If the deployment succeeds but the pool doesn't appear in Azure DevOps, the identity usually lacks project membership or agent pool permissions.
+
 ## What this creates
 
 Terraform creates a **new dedicated resource group**, dev center, dev center project, and Managed DevOps Pool. The pool is made available to one existing Azure DevOps project. It runs Linux VMs with Microsoft's prebuilt Azure Pipelines Ubuntu 24.04 Gen 2 image (`ubuntu-24.04-g2`), so no custom image or provisioning script is needed. The image tracks the latest version; software can change over time.
