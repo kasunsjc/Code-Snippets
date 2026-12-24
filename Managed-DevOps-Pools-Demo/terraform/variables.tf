@@ -64,7 +64,7 @@ variable "maximum_agents" {
 variable "prediction_preference" {
   description = "Automatic standby agent preference, from cost to performance."
   type        = string
-  default     = "MostCostEffective"
+  default     = "Balanced"
 
   validation {
     condition     = contains(["MostCostEffective", "MoreCostEffective", "Balanced", "MorePerformance", "BestPerformance"], var.prediction_preference)
