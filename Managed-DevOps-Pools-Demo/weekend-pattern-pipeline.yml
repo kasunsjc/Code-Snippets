@@ -1,0 +1,35 @@
+---
+# Lighter weekend workload, so automatic standby agents learn that weekends need
+# fewer agents than weekdays. Cron times are UTC.
+trigger: none
+pr: none
+
+schedules:
+  - cron: "0 9 * * 0,6"
+    displayName: Weekend morning run
+    branches:
+      include:
+        - main
+    always: true
+  - cron: "0 14 * * 0,6"
+    displayName: Weekend afternoon run
+    branches:
+      include:
+        - main
+    always: true
+
+pool:
+  name: REPLACE_WITH_POOL_NAME
+
+jobs:
+  - job: simulated_build
+    displayName: Simulated build
+    timeoutInMinutes: 15
+    steps:
+      - checkout: none
+      - bash: |
+          set -euo pipefail
+          printf 'Weekend job on %s (%s)\n' \
+            "$AGENT_NAME" "${BUILD_CRONSCHEDULE_DISPLAYNAME:-manual run}"
+          sleep 300
+        displayName: Simulate five minutes of build work

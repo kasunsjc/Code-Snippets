@@ -1,0 +1,24 @@
+---
+trigger: none
+pr: none
+
+pool:
+  name: REPLACE_WITH_POOL_NAME
+
+steps:
+  - checkout: self
+  - bash: |
+      set -euo pipefail
+      printf 'Agent name: %s\nAgent OS: %s\nAgent architecture: %s\n' \
+        "$AGENT_NAME" "$AGENT_OS" "$AGENT_OSARCHITECTURE"
+      if [[ "$AGENT_OS" != Linux ]]; then
+        echo "Expected a Linux agent, got $AGENT_OS." >&2
+        exit 1
+      fi
+      mkdir -p "$BUILD_ARTIFACTSTAGINGDIRECTORY"
+      echo "Hello from Managed DevOps Pools" \
+        > "$BUILD_ARTIFACTSTAGINGDIRECTORY/hello.txt"
+      cat "$BUILD_ARTIFACTSTAGINGDIRECTORY/hello.txt"
+    displayName: Build a sample file and show agent details
+  - publish: $(Build.ArtifactStagingDirectory)
+    artifact: sample-build
