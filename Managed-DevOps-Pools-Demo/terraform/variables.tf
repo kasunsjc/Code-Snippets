@@ -1,5 +1,5 @@
 variable "resource_group_name" {
-  description = "Name of the new, dedicated resource group."
+  description = "Base name of the new, dedicated resource group. A random suffix is appended."
   type        = string
 }
 
@@ -10,8 +10,13 @@ variable "location" {
 }
 
 variable "dev_center_name" {
-  description = "Name of the new dev center."
+  description = "Base name of the new dev center. A random suffix is appended."
   type        = string
+
+  validation {
+    condition     = length(var.dev_center_name) <= 20
+    error_message = "dev_center_name must be 20 characters or fewer so the suffixed name fits the 26-character limit."
+  }
 }
 
 variable "dev_center_project_name" {
@@ -20,8 +25,13 @@ variable "dev_center_project_name" {
 }
 
 variable "pool_name" {
-  description = "Managed pool name, unique within the Azure DevOps organization."
+  description = "Base name of the managed pool. A random suffix is appended."
   type        = string
+
+  validation {
+    condition     = length(var.pool_name) <= 38
+    error_message = "pool_name must be 38 characters or fewer so the suffixed name fits the 44-character limit."
+  }
 }
 
 variable "azure_devops_organization" {

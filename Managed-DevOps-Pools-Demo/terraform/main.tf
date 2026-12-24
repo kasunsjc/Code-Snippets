@@ -1,10 +1,24 @@
+locals {
+  # A new suffix per deployment avoids clashes with names still held by a recently deleted demo.
+  resource_group_name = "${var.resource_group_name}-${random_string.suffix.result}"
+  dev_center_name     = "${var.dev_center_name}-${random_string.suffix.result}"
+  pool_name           = "${var.pool_name}-${random_string.suffix.result}"
+}
+
+resource "random_string" "suffix" {
+  length  = 5
+  upper   = false
+  special = false
+  numeric = true
+}
+
 resource "azurerm_resource_group" "demo" {
-  name     = var.resource_group_name
+  name     = local.resource_group_name
   location = var.location
 }
 
 resource "azurerm_dev_center" "demo" {
-  name                = var.dev_center_name
+  name                = local.dev_center_name
   resource_group_name = azurerm_resource_group.demo.name
   location            = azurerm_resource_group.demo.location
 }
@@ -18,7 +32,7 @@ resource "azurerm_dev_center_project" "demo" {
 
 resource "azapi_resource" "pool" {
   type      = "Microsoft.DevOpsInfrastructure/pools@2024-10-19"
-  name      = var.pool_name
+  name      = local.pool_name
   parent_id = azurerm_resource_group.demo.id
   location  = azurerm_resource_group.demo.location
 

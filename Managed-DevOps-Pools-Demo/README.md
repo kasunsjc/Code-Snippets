@@ -54,7 +54,7 @@ The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable
 
 ## Prerequisites
 
-- An Azure subscription and Azure DevOps Services organization connected to the same Microsoft Entra tenant as the deployer, plus an existing project and repository. Use a unique new resource group name: destroying the demo deletes **everything** in it. Do not use a shared resource group.
+- An Azure subscription and Azure DevOps Services organization connected to the same Microsoft Entra tenant as the deployer, plus an existing project and repository. Terraform creates a new, dedicated resource group: destroying the demo deletes **everything** in it. Do not import or reuse a shared resource group.
 - Azure CLI, Terraform >= 1.7, and access to download the AzureRM and AzAPI providers. Sign in interactively as the Azure DevOps member who creates the pool. This demo uses the Azure CLI session, not a PAT or service connection.
 - Azure **Contributor** at a scope that permits creating the resource group, dev center, project, and pool. The pool alone can be managed with the narrower **DevOps Infrastructure Contributor** role; subscription-level provider registration also requires `*/register/action`. Ask an administrator to register providers if needed. See [permissions and prerequisites](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/prerequisites).
 - The deployer must be an organization member, a member of the target project, and have **Administrator** or **Creator** project-level agent pool permissions. For subsequent pool updates, the deployer also needs **Administrator** on the organization-level agent pool. Pool administrators must authorize the sample pipeline to use it.
@@ -71,7 +71,7 @@ The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable
 
 ## Deploy
 
-From the repository root, enter the demo directory and copy the [example variables file](./terraform/terraform.tfvars.example) to the ignored `terraform/terraform.tfvars`. Set your Azure DevOps organization and project, and use a unique suffix for the pool and dedicated resource group. Project names can contain spaces. Keep the same file and state for cleanup.
+From the repository root, enter the demo directory and copy the [example variables file](./terraform/terraform.tfvars.example) to the ignored `terraform/terraform.tfvars`. Set your Azure DevOps organization and project. Terraform appends a random 5-character suffix to the resource group, dev center, and pool names, so each deploy after cleanup gets new names; `deploy.sh` prints the final pool name. Project names can contain spaces. Keep the same file and state for cleanup.
 
 ```bash
 cd Managed-DevOps-Pools-Demo
