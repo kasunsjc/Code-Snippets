@@ -17,7 +17,7 @@ ado() { az rest --resource "$ADO_RESOURCE" --headers Content-Type=application/js
 # Commits a pipeline file (with the pool name filled in) unless it is already in the repo.
 add_file() {
   local file="$1" head content
-  ado --url "$API/git/repositories/$REPO_ID/items?path=/$file&api-version=7.1" --output none 2>/dev/null && return
+  ado --url "$API/git/repositories/$REPO_ID/items?path=/$file&api-version=7.1" >/dev/null 2>&1 && return
   echo "==> Committing $file with pool '$POOL_NAME'..."
   head="$(ado --url "$API/git/repositories/$REPO_ID/refs?filter=heads/main&api-version=7.1" --query "value[0].objectId" -o tsv)"
   content="$(sed "s/REPLACE_WITH_POOL_NAME/$POOL_NAME/" "$SCRIPT_DIR/$file" | base64 | tr -d '\n')"
