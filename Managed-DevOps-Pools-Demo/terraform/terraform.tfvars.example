@@ -6,5 +6,5 @@ pool_name                 = "mdp-demo"
 azure_devops_organization = "your-org-name"
 azure_devops_project      = "your-project-name"
 vm_size                   = "Standard_D2ads_v5"
-maximum_agents            = 10
+maximum_agents            = 3
 prediction_preference     = "MostCostEffective"

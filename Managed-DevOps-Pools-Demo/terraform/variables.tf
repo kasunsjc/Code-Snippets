@@ -53,7 +53,7 @@ variable "vm_size" {
 variable "maximum_agents" {
   description = "Maximum number of agents the pool scales out to."
   type        = number
-  default     = 10
+  default     = 3
 
   validation {
     condition     = var.maximum_agents >= 1 && var.maximum_agents <= 10000 && floor(var.maximum_agents) == var.maximum_agents

@@ -12,7 +12,7 @@ flowchart LR
         subgraph RG["Dedicated resource group"]
             DevCenter["Dev center"]
             DCProject["Dev center project"]
-            Pool["Managed DevOps Pool - Ubuntu 24.04 Gen 2, stateless, autoscale 0-10 + automatic standby"]
+            Pool["Managed DevOps Pool - Ubuntu 24.04 Gen 2, stateless, autoscale 0-3 + automatic standby"]
         end
         Agents["Microsoft-managed agent VMs"]
     end
@@ -55,7 +55,7 @@ Terraform creates a **new dedicated resource group**, dev center, dev center pro
 
 The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable for this simple build. Choose a [supported region and VM size](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/regions) with available quota; `eastus` is only an example. Agents are **stateless** (discarded after each job); stateful agents can reuse caches but retain state between jobs.
 
-**Autoscaling:** the pool scales from zero up to `maximum_agents` (default 10) as jobs are queued, and jobs beyond that limit wait. It also uses [automatic standby agents](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-scaling): Azure learns from the pool's job history and keeps agents warm ahead of expected demand, so jobs skip the 5–10 minute provisioning wait. `prediction_preference` trades cost for speed, from `MostCostEffective` (the default, fewest idle agents) to `BestPerformance`. Predictions need some job history, so a new pool behaves like on-demand scaling at first. Standby agents are billed while idle. Actual concurrency is also limited by your Azure DevOps self-hosted parallel jobs and Managed DevOps Pools vCPU quota.
+**Autoscaling:** the pool scales from zero up to `maximum_agents` (default 3, which needs 6 vCPUs of quota with the default VM size) as jobs are queued, and jobs beyond that limit wait. It also uses [automatic standby agents](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-scaling): Azure learns from the pool's job history and keeps agents warm ahead of expected demand, so jobs skip the 5–10 minute provisioning wait. `prediction_preference` trades cost for speed, from `MostCostEffective` (the default, fewest idle agents) to `BestPerformance`. Predictions need some job history, so a new pool behaves like on-demand scaling at first. Standby agents are billed while idle. Actual concurrency is also limited by your Azure DevOps self-hosted parallel jobs and Managed DevOps Pools vCPU quota.
 
 ## Prerequisites
 
