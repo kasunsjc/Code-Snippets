@@ -47,7 +47,7 @@ variable "azure_devops_project" {
 variable "vm_size" {
   description = "VM SKU for pool agents."
   type        = string
-  default     = "Standard_D2ads_v5"
+  default     = "Standard_DS1_v2"
 }
 
 variable "maximum_agents" {
