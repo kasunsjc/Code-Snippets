@@ -1,3 +1,4 @@
+---
 trigger: none
 pr: none
 
@@ -5,14 +6,19 @@ pool:
   name: REPLACE_WITH_POOL_NAME
 
 steps:
-- checkout: self
-- powershell: |
-    Write-Host "Agent name: $env:AGENT_NAME"
-    Write-Host "Agent OS: $env:AGENT_OS"
-    Write-Host "Agent architecture: $env:AGENT_OSARCHITECTURE"
-    New-Item -ItemType Directory -Force -Path "$(Build.ArtifactStagingDirectory)" | Out-Null
-    Set-Content -Path "$(Build.ArtifactStagingDirectory)/hello.txt" -Value "Hello from Managed DevOps Pools"
-    Get-Content "$(Build.ArtifactStagingDirectory)/hello.txt"
-  displayName: Build a sample file and show agent details
-- publish: $(Build.ArtifactStagingDirectory)
-  artifact: sample-build
+  - checkout: self
+  - bash: |
+      set -euo pipefail
+      printf 'Agent name: %s\nAgent OS: %s\nAgent architecture: %s\n' \
+        "$AGENT_NAME" "$AGENT_OS" "$AGENT_OSARCHITECTURE"
+      if [[ "$AGENT_OS" != Linux ]]; then
+        echo "Expected a Linux agent, got $AGENT_OS." >&2
+        exit 1
+      fi
+      mkdir -p "$BUILD_ARTIFACTSTAGINGDIRECTORY"
+      echo "Hello from Managed DevOps Pools" \
+        > "$BUILD_ARTIFACTSTAGINGDIRECTORY/hello.txt"
+      cat "$BUILD_ARTIFACTSTAGINGDIRECTORY/hello.txt"
+    displayName: Build a sample file and show agent details
+  - publish: $(Build.ArtifactStagingDirectory)
+    artifact: sample-build

@@ -4,7 +4,7 @@ Provision a Managed DevOps Pool and run a sample Azure Pipelines build on it.
 
 ## What this creates
 
-Terraform creates a **new dedicated resource group**, dev center, dev center project, and Managed DevOps Pool. The pool is made available to one existing Azure DevOps project. It uses Microsoft's prebuilt Azure Pipelines `windows-2022` image, so no custom image or provisioning script is needed. The image tracks the latest version; software can change over time.
+Terraform creates a **new dedicated resource group**, dev center, dev center project, and Managed DevOps Pool. The pool is made available to one existing Azure DevOps project. It runs Linux VMs with Microsoft's prebuilt Azure Pipelines Ubuntu 24.04 Gen 2 image (`ubuntu-24.04-g2`), so no custom image or provisioning script is needed. The image tracks the latest version; software can change over time.
 
 The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable for this simple build. Choose a [supported region and VM size](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/regions) with available quota; `eastus` is only an example. Agents are **stateless** (discarded after each job), with at most one agent by default. Jobs beyond that limit wait. There are **no standby agents**: agents start on demand, often taking 5–10 minutes. [Standby scaling](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/configure-scaling) can reduce queue time but incurs charges while idle; stateful agents can reuse caches but retain state between jobs. Increasing maximum agents needs corresponding quota and parallel jobs.
 
@@ -33,12 +33,11 @@ The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable
 
 ## Deploy
 
-From the repository root, enter the Terraform directory and create the ignored `terraform.tfvars` file with your own values. Pool names must be available in the Azure DevOps organization; use a unique suffix. Project names can contain spaces. Keep the same file and state for cleanup.
+From the repository root, enter the demo directory and create the ignored `terraform/terraform.tfvars` file with your own values. Pool names must be available in the Azure DevOps organization; use a unique suffix. Project names can contain spaces. Keep the same file and state for cleanup.
 
 ```bash
-cd Managed-DevOps-Pools-Demo/terraform
-export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
-cat > terraform.tfvars <<'EOF'
+cd Managed-DevOps-Pools-Demo
+cat > terraform/terraform.tfvars <<'EOF'
 resource_group_name       = "rg-mdp-demo-example"
 location                  = "eastus"
 dev_center_name           = "dc-mdp-demo-example"
@@ -49,21 +48,18 @@ azure_devops_project      = "your-project-name"
 vm_size                   = "Standard_D2ads_v5"
 maximum_agents            = 1
 EOF
-# Edit terraform.tfvars before continuing.
-terraform init
-terraform plan
-terraform apply
-terraform output -raw pool_name
+# Edit terraform/terraform.tfvars before continuing.
+./deploy.sh
 ```
 
-Confirm the plan targets the intended subscription and creates a new, dedicated resource group. Terraform manages the dev center association via the `2024-10-19` pool API; newer APIs can make this association optional. Do not remove the association from a pool managed by this configuration. Provider registration is explicitly manual and is not removed by Terraform.
+The script uses the active Azure CLI subscription, initializes Terraform, and prints the pool name after applying. Review the plan before approving it: confirm it targets the intended subscription and creates a new, dedicated resource group. Terraform manages the dev center association via the `2024-10-19` pool API; newer APIs can make this association optional. Do not remove the association from a pool managed by this configuration. Provider registration is explicitly manual and is not removed by Terraform.
 
 ## Run and verify
 
-1. Copy `Managed-DevOps-Pools-Demo/azure-pipelines.yml` into a repository accessible to the target Azure DevOps project. Replace `REPLACE_WITH_POOL_NAME` with the exact `terraform output -raw pool_name` value and commit it. The example has manual triggers and targets `pool.name`, not `vmImage`.
+1. Copy [`azure-pipelines.yml`](./azure-pipelines.yml) into a repository accessible to the target Azure DevOps project. Replace `REPLACE_WITH_POOL_NAME` with the pool name printed by `./deploy.sh` and commit it. The example has manual triggers and targets `pool.name`, not `vmImage`.
 2. In Azure DevOps, select the target project → **Pipelines** → **New pipeline**, select the repository, and choose **Existing Azure Pipelines YAML file** with that path. Save and run it.
 3. If prompted, select **Permit** to authorize this pipeline. A project pool administrator can instead use Project settings → Agent pools → the pool → **Pipeline permissions** to authorize the individual pipeline. Avoid granting access to all pipelines. If the pool is missing, check the exact organization/project and permissions.
-4. Open the run's job log. The build prints agent name, OS, and architecture, and publishes a `sample-build` artifact containing `hello.txt`. In Project settings → Agent pools → the pool, inspect the agent/job history while the run is active. The agent can disappear after completion because it is stateless.
+4. Open the run's job log. The build prints agent name, OS, and architecture, verifies that `Agent OS` is `Linux`, and publishes a `sample-build` artifact containing `hello.txt`. In Project settings → Agent pools → the pool, inspect the agent/job history while the run is active. The agent can disappear after completion because it is stateless.
 
 ## Troubleshooting
 
@@ -80,19 +76,15 @@ Only the creator is configured as pool administrator and only the named project 
 
 ## Clean up
 
-From the same Terraform directory, with the same subscription, variables and state:
+From the demo directory, select the same Azure CLI subscription used for deployment and keep the original variables and local state:
 
 ```bash
-az account show --output table
-export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
-RG_NAME="$(terraform output -raw resource_group_name)"
-terraform destroy
-az group exists --name "$RG_NAME"
+./cleanup.sh
 ```
 
-Verify that the last command returns `false`. If using a new shell after destroy, get the actual resource group name from `terraform.tfvars` instead. Also check the Azure portal for the pool and dev center, and Azure DevOps organization/project agent pools for any remaining entry; if an entry remains, remove it only after confirming it belongs to this demo. Delete the sample pipeline and its artifact/run in Azure DevOps if no longer needed. These pipeline objects, provider registrations, quota grants, and the pre-existing organization/project/repository are not Terraform resources.
+The script asks for confirmation, runs `terraform destroy`, and verifies that the Azure resource group is gone before removing local state, its backup, and `.terraform/`. It keeps `terraform.tfvars` and `.terraform.lock.hcl` for reuse. Check Azure DevOps organization/project agent pools for any remaining entry; remove it only after confirming it belongs to this demo. Delete the sample pipeline and its artifact/run in Azure DevOps if no longer needed. These pipeline objects, provider registrations, quota grants, and the pre-existing organization/project/repository are not Terraform resources.
 
-Once removal is confirmed, delete `terraform.tfstate`, `terraform.tfstate.backup`, `.terraform/`, `.terraform.lock.hcl`, and the local `terraform.tfvars` if no longer needed. Never delete state after a failed destroy; retry using the same state so remaining resources can be identified.
+Never delete state after a failed destroy. If cleanup stops because Terraform has no resource group outputs (for example after an interrupted deployment), check the state with `terraform -chdir=terraform state list` and review `terraform -chdir=terraform plan -destroy` with `ARM_SUBSCRIPTION_ID` set to the deployment subscription. If the plan still shows demo resources, run `terraform -chdir=terraform destroy` with the same subscription and variables. Check that `az group exists --name "<resource-group-name>"` returns `false` in that subscription before deleting local files manually.
 
 ## References
 

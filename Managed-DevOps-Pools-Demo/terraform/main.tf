@@ -66,7 +66,7 @@ resource "azapi_resource" "pool" {
         kind = "Vmss"
         sku  = { name = var.vm_size }
         images = [{
-          wellKnownImageName = "windows-2022"
+          wellKnownImageName = "ubuntu-24.04-g2"
           buffer             = "*"
         }]
       }
@@ -80,4 +80,8 @@ output "pool_name" {
 
 output "resource_group_name" {
   value = azurerm_resource_group.demo.name
+}
+
+output "resource_group_id" {
+  value = azurerm_resource_group.demo.id
 }

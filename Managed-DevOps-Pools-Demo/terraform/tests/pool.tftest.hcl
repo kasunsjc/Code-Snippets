@@ -19,9 +19,10 @@ run "pool_configuration" {
       azapi_resource.pool.body.properties.organizationProfile.organizations[0].projects == ["Example Project"] &&
       azapi_resource.pool.body.properties.agentProfile.kind == "Stateless" &&
       !contains(keys(azapi_resource.pool.body.properties.agentProfile), "resourcePredictionsProfile") &&
-      azapi_resource.pool.body.properties.fabricProfile.images[0].wellKnownImageName == "windows-2022"
+      length(azapi_resource.pool.body.properties.fabricProfile.images) == 1 &&
+      azapi_resource.pool.body.properties.fabricProfile.images[0].wellKnownImageName == "ubuntu-24.04-g2"
     )
-    error_message = "The pool must use the requested project, one stateless agent, no standby, and the prebuilt Windows image."
+    error_message = "The pool must use the requested project, one stateless agent, no standby, and only the prebuilt Ubuntu 24.04 Gen 2 image."
   }
 }
 
