@@ -20,6 +20,11 @@ az account show --output none
 ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 export ARM_SUBSCRIPTION_ID
 
+echo "==> Registering resource providers (first run can take a few minutes)..."
+az provider register --namespace Microsoft.DevOpsInfrastructure --wait
+az provider register --namespace Microsoft.DevCenter --wait
+az provider register --namespace Microsoft.Compute --wait
+
 echo "==> Deploying to Azure subscription $ARM_SUBSCRIPTION_ID..."
 terraform -chdir="$TF_DIR" init
 terraform -chdir="$TF_DIR" apply

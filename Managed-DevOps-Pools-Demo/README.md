@@ -58,18 +58,12 @@ The default `Standard_D2ads_v5` is a small general-purpose, two-vCPU VM suitable
 - Azure CLI, Terraform >= 1.7, and access to download the AzureRM and AzAPI providers. Sign in interactively as the Azure DevOps member who creates the pool. This demo uses the Azure CLI session, not a PAT or service connection.
 - Azure **Contributor** at a scope that permits creating the resource group, dev center, project, and pool. The pool alone can be managed with the narrower **DevOps Infrastructure Contributor** role; subscription-level provider registration also requires `*/register/action`. Ask an administrator to register providers if needed. See [permissions and prerequisites](https://learn.microsoft.com/en-us/azure/devops/managed-devops-pools/prerequisites).
 - The deployer must be an organization member, a member of the target project, and have **Administrator** or **Creator** project-level agent pool permissions. For subsequent pool updates, the deployer also needs **Administrator** on the organization-level agent pool. Pool administrators must authorize the sample pipeline to use it.
-- Register `Microsoft.DevOpsInfrastructure` and `Microsoft.DevCenter` in the subscription; also ensure `Microsoft.Compute` is registered. Wait until each reports `Registered`:
+- Sign in and select the subscription. `deploy.sh` registers `Microsoft.DevOpsInfrastructure`, `Microsoft.DevCenter`, and `Microsoft.Compute` and waits for registration to finish, so your account needs `*/register/action` (included in Contributor and Owner). Otherwise, ask an administrator to register them first.
 
   ```bash
   az login
   az account set --subscription "<subscription-id-or-name>"
   az account show --output table
-  az provider register --namespace Microsoft.DevOpsInfrastructure
-  az provider register --namespace Microsoft.DevCenter
-  az provider register --namespace Microsoft.Compute
-  az provider show --namespace Microsoft.DevOpsInfrastructure --query registrationState -o tsv
-  az provider show --namespace Microsoft.DevCenter --query registrationState -o tsv
-  az provider show --namespace Microsoft.Compute --query registrationState -o tsv
   ```
 
 - In Azure portal **Quotas**, select **Managed DevOps Pools**, the region, and the chosen VM family. Ensure sufficient regional quota for the VM's vCPUs × maximum agents; this is separate from ordinary Compute quota. Request an increase if necessary. Check SKU availability in the chosen region.
@@ -86,7 +80,7 @@ cp terraform/terraform.tfvars.example terraform/terraform.tfvars
 ./deploy.sh
 ```
 
-The script uses the active Azure CLI subscription, initializes Terraform, and prints the pool name after applying. Review the plan before approving it: confirm it targets the intended subscription and creates a new, dedicated resource group. AzureRM manages the resource group, dev center, and project. AzAPI manages the pool with the `2024-10-19` API to preserve the explicit `CreatorOnly` pool permissions. Both providers leave resource provider registration to the prerequisite steps.
+The script uses the active Azure CLI subscription, initializes Terraform, and prints the pool name after applying. Review the plan before approving it: confirm it targets the intended subscription and creates a new, dedicated resource group. AzureRM manages the resource group, dev center, and project. AzAPI manages the pool with the `2024-10-19` API to preserve the explicit `CreatorOnly` pool permissions. Terraform providers don't register resource providers themselves; `deploy.sh` registers them before running Terraform.
 
 ## Run and verify
 
@@ -97,6 +91,7 @@ The script uses the active Azure CLI subscription, initializes Terraform, and pr
 
 ## Troubleshooting
 
+- **`MissingSubscriptionRegistration`:** rerun `./deploy.sh`, which registers the providers and waits, or run `az provider register --namespace <namespace> --wait` for the namespace named in the error. Terraform continues from the existing state.
 - **Provider registration or deployment denied:** confirm the selected subscription and provider registration states, Azure role scope, Azure DevOps organization/project membership, and project pool permissions above. Role and registration changes may take time to propagate. Review the Azure deployment error and pool provisioning state before retrying.
 - **Quota or SKU unavailable:** check the Managed DevOps Pools quota for the region and VM family (not just Compute quota); request more or choose another supported region/SKU. Pool name conflicts require another pool name.
 - **Pool not found or pipeline unauthorized:** confirm the YAML pool name, the configured organization and project, and project pool visibility. Permit the individual pipeline as above. Pool creator/admin permissions and pipeline use permissions are different.
