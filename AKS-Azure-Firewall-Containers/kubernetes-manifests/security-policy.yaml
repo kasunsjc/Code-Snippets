@@ -1,0 +1,22 @@
+apiVersion: firewall.networking.azure.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: afc-demo-policy
+  namespace: default
+spec:
+  applicationRuleCollections:
+    - name: allowed-web-destinations
+      refs:
+        - podSelector:
+            matchLabels:
+              role: developer
+      action: Allow
+      egress:
+        - name: allow-microsoft-and-google
+          toPortProtocol:
+            - protocolType: HTTPS
+              port: 443
+          to:
+            - fqdn:
+                - "*.microsoft.com"
+                - "*.google.com"

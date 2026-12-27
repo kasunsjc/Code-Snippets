@@ -23,6 +23,7 @@ workloads can be managed through the same Kubernetes cluster. Key concepts:
 | --- | --- |
 | `VirtualMachine` (VM) | Declares the desired configuration and lifecycle of a virtual machine. |
 | `VirtualMachineInstance` (VMI) | Represents an individual VM instance and its runtime status. |
+| `VirtualMachinePool` | Maintains a desired number of VMs from a common template. |
 | `virt-operator` | Installs and manages KubeVirt components. |
 | `virt-api` and `virt-controller` | Expose the KubeVirt API and reconcile VM resources. |
 | `virt-handler` | Runs on nodes to manage VM instances and advertise virtualization devices. |
@@ -73,9 +74,23 @@ AKS-KubeVirt-Demo/
 ├── deploy.sh                 # Provision AKS and install KubeVirt and CDI
 ├── install-kubevirt.sh       # Install and verify KubeVirt and CDI on the selected cluster
 ├── cleanup.sh                # Destroy the environment after confirmation
+├── service-ssh.md            # Optional public LoadBalancer and key-only SSH walkthrough
+├── deploy-service-ssh.sh     # Deploy the SSH exercise to the existing cluster
+├── cleanup-service-ssh.sh    # Remove only the SSH exercise
+├── test-service-ssh.sh       # Run local tests without a cluster
+├── vm-pool.md                # Optional VirtualMachinePool walkthrough
 ├── kubernetes-manifests/
 │   ├── 01-vm-instence.yml         # Optional Fedora VM with an ephemeral disk
-│   └── 02-vm-persistent-disks.yml # Optional Fedora VM with persistent disks
+│   ├── 02-vm-persistent-disks.yml # Optional Fedora VM with persistent disks
+│   ├── 03-custom-instancetype-preference.yml # Namespaced and cluster-wide profiles
+│   ├── 04-vm-custom-instancetype-preference.yml # VM using namespaced profiles
+│   ├── 05-vm-cluster-instancetype-preference.yml # VM using cluster-wide profiles
+│   ├── 06-ssh-namespace.yml       # Dedicated namespace for the SSH exercise
+│   ├── 07-ssh-cloud-init-secret.yml # Cloud-init Secret with a public-key placeholder
+│   ├── 08-ssh-vm.yml              # Fedora VM with key-only SSH
+│   ├── 09-ssh-service.yml         # LoadBalancer template restricted by source IP
+│   ├── 10-vm-pool-namespace.yml   # Dedicated namespace for the VM pool
+│   └── 11-vm-pool.yml             # Two CentOS Stream 9 VMs with per-VM persistent disks
 └── terraform/
     ├── main.tf               # Resource group and AKS cluster
     ├── variables.tf          # Azure region
@@ -210,6 +225,11 @@ virtctl console vmi-fedora --namespace default
 Press `Ctrl+]` to disconnect from the serial console. Your Kubernetes identity
 must have permission to access the relevant KubeVirt console and port-forward
 subresources.
+
+For external SSH through a Kubernetes Service with public-key-only
+authentication, follow the [Service and SSH exercise](./service-ssh.md).
+It reuses this cluster and restricts its public LoadBalancer to your supplied
+public IPv4 `/32`.
 
 ## Deploy a VM with persistent disks
 
@@ -361,6 +381,144 @@ kubectl delete pvc fedora-persistent-data --namespace default
 The dynamically provisioned PVs normally follow the storage class's reclaim
 policy; check it if you need to confirm whether the Azure disks are deleted.
 
+## Explore custom instance types and preferences
+
+An **instance type** supplies required resources such as guest CPU and memory.
+Values from an instance type cannot be overridden in the VM: specifying
+conflicting CPU or memory in the VM is rejected. A **preference** supplies
+defaults, such as disk bus and CPU topology, which the VM can override.
+These are different from a VMI: a VMI is the running instance of a VM.
+
+The [profile manifest](./kubernetes-manifests/03-custom-instancetype-preference.yml)
+defines both scopes:
+
+| Scope | Instance type | Preference | Available to |
+| --- | --- | --- | --- |
+| Namespace | `VirtualMachineInstancetype/lab-small` | `VirtualMachinePreference/lab-fedora` | VMs in `default` |
+| Cluster | `VirtualMachineClusterInstancetype/kubevirt-lab-small` | `VirtualMachineClusterPreference/kubevirt-lab-fedora` | VMs in any namespace |
+
+Both instance types provide two vCPUs and 1 GiB of guest memory. Both
+preferences select VirtIO disks and a VirtIO network interface, but the
+namespaced preference selects CPU cores while the cluster preference selects
+CPU sockets. The profiles are custom resources; they are not the built-in
+common instance types. A VM references them by kind and name. Omitting the
+matcher kind defaults to the cluster-wide kind, not the namespaced kind.
+
+The [namespaced-profile VM](./kubernetes-manifests/04-vm-custom-instancetype-preference.yml)
+overrides the boot disk bus to SATA, while the
+[cluster-profile VM](./kubernetes-manifests/05-vm-cluster-instancetype-preference.yml)
+uses the preferred VirtIO bus for both disks. Both VMs run in `default`;
+the cluster profiles could also be used from another namespace, subject to
+Kubernetes permissions.
+
+### Create the profiles and VMs
+
+With the cluster and KubeVirt available, apply the profiles before the VMs.
+Creating the cluster-wide resources requires cluster-scoped permissions.
+Check for resources with the same names first; `kubectl apply` modifies existing
+objects. Run from the repository root:
+
+```bash
+kubectl config current-context
+kubectl get virtualmachineinstancetype lab-small -n default
+kubectl get virtualmachinepreference lab-fedora -n default
+kubectl get virtualmachineclusterinstancetype kubevirt-lab-small
+kubectl get virtualmachineclusterpreference kubevirt-lab-fedora
+kubectl get vm fedora-custom-profile -n default
+kubectl get vm fedora-cluster-profile -n default
+```
+
+`NotFound` means a name is available. If an object already exists, do not
+overwrite it: choose another name and update its references in the VM manifest.
+Resolve permission or connectivity errors before continuing.
+
+Both VM manifests use the same public demo password as the earlier Fedora
+examples. Cloud-init stores it in plain text in the VM resource. Change it in
+both manifests before applying if needed, and use only a throwaway password,
+never a real or reused one. Then apply:
+
+```bash
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/03-custom-instancetype-preference.yml
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/04-vm-custom-instancetype-preference.yml
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/05-vm-cluster-instancetype-preference.yml
+kubectl get virtualmachineinstancetype lab-small -n default -o yaml
+kubectl get virtualmachinepreference lab-fedora -n default -o yaml
+kubectl get virtualmachineclusterinstancetype kubevirt-lab-small -o yaml
+kubectl get virtualmachineclusterpreference kubevirt-lab-fedora -o yaml
+kubectl get vm fedora-custom-profile fedora-cluster-profile -n default
+```
+
+### Compare the VMs
+
+Both VMs start automatically after they are created. Wait for the resulting VMIs:
+
+```bash
+kubectl wait --for=create vmi/fedora-custom-profile -n default --timeout=2m
+kubectl wait --for=condition=Ready vmi/fedora-custom-profile -n default --timeout=10m
+kubectl wait --for=create vmi/fedora-cluster-profile -n default --timeout=2m
+kubectl wait --for=condition=Ready vmi/fedora-cluster-profile -n default --timeout=10m
+```
+
+```bash
+for vm in fedora-custom-profile fedora-cluster-profile; do
+  kubectl get vmi "$vm" -n default -o json | jq '{
+    name: .metadata.name,
+    cpu: .spec.domain.cpu,
+    memory: .spec.domain.memory,
+    disks: .spec.domain.devices.disks,
+    interfaces: .spec.domain.devices.interfaces
+  }'
+done
+```
+
+Expect `1Gi` guest memory for both. The namespaced-profile VM has two cores,
+a `sata` container disk override and a `virtio` cloud-init disk. The
+cluster-profile VM has two sockets and both disks use `virtio`. Both interface
+models are `virtio`. The VMs use ephemeral container disks; no CDI or persistent
+disks are needed. If a VMI does not become ready, inspect it with
+`kubectl describe vmi <name> -n default` and check its events.
+
+Connect as `fedora` using the password in the corresponding manifest:
+
+```bash
+virtctl ssh fedora@vm/fedora-custom-profile/default
+virtctl ssh fedora@vm/fedora-cluster-profile/default
+```
+
+Alternatively, run `virtctl console <name> -n default` and log in at the serial
+console. Press `Ctrl+]` to disconnect.
+
+To experiment with different values, edit the profile manifest and reapply it.
+Reapplying the file updates all four profiles, including the cluster-wide
+resources, so coordinate any shared changes with other users.
+KubeVirt captures profile revisions for a VM, so a running VM does not
+automatically pick up profile changes. Delete and recreate this disposable VM
+after updating its namespaced profile, then inspect the new VMI
+again. The same procedure works with the cluster-profile VM's manifest:
+
+```bash
+kubectl delete -f AKS-KubeVirt-Demo/kubernetes-manifests/04-vm-custom-instancetype-preference.yml
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/03-custom-instancetype-preference.yml
+kubectl apply -f AKS-KubeVirt-Demo/kubernetes-manifests/04-vm-custom-instancetype-preference.yml
+kubectl wait --for=create vmi/fedora-custom-profile -n default --timeout=2m
+kubectl wait --for=condition=Ready vmi/fedora-custom-profile -n default --timeout=10m
+```
+
+### Clean up the exercise
+
+The profile manifest also deletes the cluster-wide resources, which may be
+used by VMs in other namespaces. Before removing them, confirm that no other
+VMs use them and that they are the resources you created for this exercise.
+Deleting a profile does not delete VMs in other namespaces.
+
+```bash
+kubectl delete -f AKS-KubeVirt-Demo/kubernetes-manifests/04-vm-custom-instancetype-preference.yml
+kubectl delete -f AKS-KubeVirt-Demo/kubernetes-manifests/05-vm-cluster-instancetype-preference.yml
+kubectl delete -f AKS-KubeVirt-Demo/kubernetes-manifests/03-custom-instancetype-preference.yml
+```
+
+For more detail, see the [KubeVirt instance types and preferences guide](https://kubevirt.io/user-guide/user_workloads/instancetypes/).
+
 ## Learning path
 
 1. **Explore the APIs:** inspect `kubectl get crd | grep kubevirt.io` and compare
@@ -369,7 +527,10 @@ policy; check it if you need to confirm whether the Azure disks are deleted.
    node. Learn how the operator reconciles the KubeVirt custom resource.
 3. **Create your first VM:** follow [Deploy the first VM](#deploy-the-first-vm)
    or the upstream [virtual machine guide](https://kubevirt.io/user-guide/user_workloads/creating_vms/).
-4. **Explore storage, networking and migration:** review the relevant KubeVirt
+4. **Reuse VM configurations:** try [custom instance types and preferences](#explore-custom-instance-types-and-preferences).
+5. **Scale guest VMs:** follow the [VirtualMachinePool exercise](./vm-pool.md)
+   to scale replicas, inspect their persistent disks, and replace a deleted VM.
+6. **Explore storage, networking and migration:** review the relevant KubeVirt
    documentation and their prerequisites before creating resources. Additional
    disks, services or public IPs can incur charges.
 

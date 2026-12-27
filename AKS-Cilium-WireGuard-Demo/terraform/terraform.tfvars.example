@@ -1,0 +1,9 @@
+resource_group_name = "rg-aks-wireguard-demo"
+location            = "northeurope"
+cluster_name        = "aks-wireguard-demo"
+node_vm_size        = "Standard_D4s_v3"
+
+tags = {
+  project     = "aks-cilium-wireguard-demo"
+  environment = "demo"
+}

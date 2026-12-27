@@ -1,0 +1,90 @@
+apiVersion: pool.kubevirt.io/v1beta1
+kind: VirtualMachinePool
+metadata:
+  name: centos-pool
+  namespace: kubevirt-vm-pool
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: centos-pool
+  virtualMachineTemplate:
+    metadata:
+      labels:
+        app: centos-pool
+    spec:
+      runStrategy: Always
+      dataVolumeTemplates:
+        - metadata:
+            name: centos-pool-boot
+          spec:
+            source:
+              registry:
+                url: "docker://quay.io/containerdisks/centos-stream:9-2612170209"
+            storage:
+              storageClassName: managed-csi
+              accessModes:
+                - ReadWriteOnce
+              volumeMode: Filesystem
+              resources:
+                requests:
+                  storage: 20Gi
+        - metadata:
+            name: centos-pool-data
+          spec:
+            source:
+              blank: {}
+            storage:
+              storageClassName: managed-csi
+              accessModes:
+                - ReadWriteOnce
+              volumeMode: Filesystem
+              resources:
+                requests:
+                  storage: 10Gi
+      template:
+        metadata:
+          labels:
+            app: centos-pool
+        spec:
+          domain:
+            devices:
+              autoattachPodInterface: false
+              disks:
+                - name: bootdisk
+                  bootOrder: 1
+                  disk:
+                    bus: virtio
+                - name: datadisk
+                  disk:
+                    bus: virtio
+                - name: cloudinitdisk
+                  disk:
+                    bus: virtio
+            resources:
+              requests:
+                memory: 1Gi
+          volumes:
+            - name: bootdisk
+              dataVolume:
+                name: centos-pool-boot
+            - name: datadisk
+              dataVolume:
+                name: centos-pool-data
+            - name: cloudinitdisk
+              cloudInitNoCloud:
+                userData: |-
+                  #cloud-config
+                  disable_root: true
+                  ssh_pwauth: false
+                  users:
+                    - name: centos
+                      groups: [wheel]
+                      shell: /bin/bash
+                  chpasswd:
+                    expire: false
+                    users:
+                      - name: centos
+                        # In a local copy, set a disposable password and change type to text.
+                        password: "!"
+                        type: hash

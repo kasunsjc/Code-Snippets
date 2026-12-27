@@ -1,0 +1,62 @@
+---
+# Namespaced instance type: reusable only by VMs in the default namespace.
+# Referenced by 04-vm-custom-instancetype-preference.yml.
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachineInstancetype
+metadata:
+  name: lab-small
+  namespace: default
+spec:
+  cpu:
+    # Present two vCPUs to the guest.
+    guest: 2
+  memory:
+    # Give the guest 1 GiB of memory. VM-level CPU or memory settings conflict
+    # with an instance type rather than overriding these values.
+    guest: 1Gi
+---
+# Namespaced preference: defaults for VMs in the same namespace. Explicit VM
+# settings take precedence over these preferences.
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachinePreference
+metadata:
+  name: lab-fedora
+  namespace: default
+spec:
+  cpu:
+    # With lab-small, present the two vCPUs as two cores.
+    preferredCPUTopology: cores
+  devices:
+    # Use VirtIO unless the VM specifies a disk bus or interface model.
+    # The namespaced example overrides its boot disk bus with SATA.
+    preferredDiskBus: virtio
+    preferredInterfaceModel: virtio
+---
+# Cluster-wide instance type: VMs in any namespace can reference this profile,
+# subject to Kubernetes permissions. Referenced by 05-vm-cluster-instancetype-preference.yml.
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachineClusterInstancetype
+metadata:
+  name: kubevirt-lab-small
+spec:
+  cpu:
+    # Present two vCPUs to the guest.
+    guest: 2
+  memory:
+    # Give the guest 1 GiB of memory; VM-level CPU and memory cannot override it.
+    guest: 1Gi
+---
+# Cluster-wide preference: reusable across namespaces, with VM settings taking
+# precedence over the preferred values.
+apiVersion: instancetype.kubevirt.io/v1beta1
+kind: VirtualMachineClusterPreference
+metadata:
+  name: kubevirt-lab-fedora
+spec:
+  cpu:
+    # With kubevirt-lab-small, present the two vCPUs as two sockets.
+    preferredCPUTopology: sockets
+  devices:
+    # Default both disk buses and the network interface model to VirtIO.
+    preferredDiskBus: virtio
+    preferredInterfaceModel: virtio

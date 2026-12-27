@@ -29,6 +29,19 @@ invoking the relevant skill over re-deriving these workflows from scratch:
 - Test scripts and templates locally before committing when possible.
 - Use consistent indentation (spaces, not tabs) across all file types.
 
+## Demo Scripts (`deploy.sh` / `cleanup.sh`)
+
+Keep demo scripts short, readable, and linear, matching the existing pattern (e.g., `AKS-ACNS-Cilium-Terraform/` and `AKS-Cilium-WireGuard-Demo/`). Prefer clarity over exhaustive edge-case handling.
+
+- Start with `#!/usr/bin/env bash` and `set -euo pipefail`, then derive `SCRIPT_DIR` and `TF_DIR`.
+- Use the active Azure CLI subscription: `az account show --output none`, then `export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"`. Don't require users to export variables manually.
+- Use tool defaults instead of overriding them. For example, run `az aks get-credentials --overwrite-existing` without `--file`, and don't set or unset `KUBECONFIG`.
+- `deploy.sh`: check required tools, run `terraform init` and `apply`, read names via `terraform output -raw`, fetch credentials, apply manifests, and print next steps.
+- `cleanup.sh`: ask for `y/N` confirmation, read outputs, run `terraform destroy`, then remove the lab's kubeconfig context, cluster, and user (`kubectl config delete-context/delete-cluster/delete-user ... || true`), and finally delete local state and `.terraform`.
+- Avoid complex `jq` pipelines, Terraform state parsing, and nested helper logic unless the demo genuinely needs them. Keep each script around 40–60 lines where possible.
+- Keep scripts compatible with macOS's default bash 3.2 (e.g., avoid `${var,,}` and `mapfile`).
+- Run `shellcheck` on new or changed scripts.
+
 ## AKS Conventions
 
 - Always specify a **readable, custom node resource group name** instead of relying on AKS defaults (e.g., `MC_<rg>_<cluster>_<region>`).

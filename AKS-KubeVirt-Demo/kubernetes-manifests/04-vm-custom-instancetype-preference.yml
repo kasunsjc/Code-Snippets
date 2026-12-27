@@ -1,0 +1,50 @@
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: fedora-custom-profile
+  namespace: default
+spec:
+  runStrategy: Always
+  instancetype:
+    kind: VirtualMachineInstancetype
+    name: lab-small
+  preference:
+    kind: VirtualMachinePreference
+    name: lab-fedora
+  template:
+    metadata:
+      labels:
+        app: fedora-custom-profile
+    spec:
+      domain:
+        devices:
+          disks:
+            - name: containerdisk
+              bootOrder: 1
+              disk:
+                bus: sata
+            - name: cloudinitdisk
+              disk: {}
+          interfaces:
+            - name: default
+              masquerade: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: containerdisk
+          containerDisk:
+            image: quay.io/containerdisks/fedora:45-1.4
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |-
+              #cloud-config
+              hostname: fedora-custom-profile
+              ssh_pwauth: true
+              chpasswd:
+                expire: false
+                users:
+                  - name: fedora
+                    password: "Pass@123"
+                    type: text
