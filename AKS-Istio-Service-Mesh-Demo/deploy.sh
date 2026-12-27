@@ -11,6 +11,7 @@ NC='\033[0m' # No Color
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$SCRIPT_DIR/terraform"
 OBSERVABILITY_DIR="$SCRIPT_DIR/kubernetes-manifests/observability"
+APP_NAMESPACE="bookinfo"
 
 echo -e "${GREEN}==========================================${NC}"
 echo -e "${GREEN}AKS Istio Service Mesh Add-on Demo - Deploy${NC}"
@@ -80,6 +81,14 @@ az aks get-credentials --resource-group "$RESOURCE_GROUP" --name "$CLUSTER_NAME"
 echo -e "${GREEN}✓ kubectl configured${NC}"
 echo ""
 
+# Bookinfo runs in its own namespace; 'default' stays outside the mesh so it
+# can act as an untrusted client for the security lessons.
+echo -e "${YELLOW}Creating the '$APP_NAMESPACE' namespace with sidecar injection...${NC}"
+kubectl create namespace "$APP_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+kubectl label namespace "$APP_NAMESPACE" "istio.io/rev=$ISTIO_REVISION" --overwrite
+echo -e "${GREEN}✓ Namespace ready${NC}"
+echo ""
+
 if [ "$MONITORING_ENABLED" = "true" ]; then
     echo -e "${YELLOW}Waiting for the Azure Managed Prometheus PodMonitor CRD...${NC}"
     PODMONITOR_CRD="podmonitors.azmonitoring.coreos.com"
@@ -110,21 +119,16 @@ echo ""
 #############################################
 # Enable sidecar injection + deploy bookinfo
 #############################################
-echo -e "${YELLOW}Labeling the 'default' namespace for sidecar injection...${NC}"
-kubectl label namespace default "istio.io/rev=$ISTIO_REVISION" --overwrite
-echo -e "${GREEN}✓ Namespace labeled${NC}"
-echo ""
-
 ISTIO_MINOR=$(echo "$ISTIO_REVISION" | sed -E 's/asm-([0-9]+)-([0-9]+)/\1.\2/')
 BOOKINFO_URL="https://raw.githubusercontent.com/istio/istio/release-${ISTIO_MINOR}/samples/bookinfo/platform/kube/bookinfo.yaml"
 echo -e "${YELLOW}Deploying the bookinfo sample app (Istio ${ISTIO_MINOR} manifests)...${NC}"
-kubectl apply -f "$BOOKINFO_URL"
+kubectl apply -n "$APP_NAMESPACE" -f "$BOOKINFO_URL"
 echo -e "${GREEN}✓ bookinfo applied${NC}"
 echo ""
 
 echo -e "${YELLOW}Waiting for the Bookinfo deployments to roll out...${NC}"
 for deployment in details-v1 productpage-v1 ratings-v1 reviews-v1 reviews-v2 reviews-v3; do
-    kubectl rollout status "deployment/${deployment}" -n default --timeout=300s
+    kubectl rollout status "deployment/${deployment}" -n "$APP_NAMESPACE" --timeout=300s
 done
 
 echo -e "${YELLOW}Verifying that Bookinfo pods are Ready with injected sidecars...${NC}"
@@ -139,7 +143,7 @@ for selector in \
     "app=reviews,version=v1" \
     "app=reviews,version=v2" \
     "app=reviews,version=v3"; do
-    if ! kubectl get pods -n default -l "$selector" -o json | jq -e '
+    if ! kubectl get pods -n "$APP_NAMESPACE" -l "$selector" -o json | jq -e '
         (.items | length) > 0 and
         all(.items[];
             (.status.containerStatuses // []) + (.status.initContainerStatuses // []) as $allStatuses |
@@ -150,7 +154,7 @@ for selector in \
         )
     ' >/dev/null; then
         echo -e "${RED}Error: Bookinfo pods for selector '$selector' are not fully ready with injected sidecars.${NC}"
-        kubectl get pods -n default -l "$selector"
+        kubectl get pods -n "$APP_NAMESPACE" -l "$selector"
         exit 1
     fi
 done

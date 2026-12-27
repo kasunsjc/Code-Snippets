@@ -25,13 +25,17 @@ graph TB
             subgraph MeshIngress["aks-istio-ingress namespace"]
                 GW["aks-istio-ingressgateway-external<br/>(Envoy, HPA-managed)"]
             end
-            subgraph Default["default namespace (istio.io/rev=asm-X-Y label)"]
+            subgraph Bookinfo["bookinfo namespace (istio.io/rev=asm-X-Y label)"]
                 PP["productpage + sidecar"]
                 RV1["reviews-v1 + sidecar"]
                 RV2["reviews-v2 + sidecar"]
                 RV3["reviews-v3 + sidecar"]
                 RT["ratings + sidecar"]
                 DT["details + sidecar"]
+            end
+            subgraph Default["default namespace (no injection label)"]
+                CP["curl-plain (no sidecar)"]
+                CM["curl-mesh (pod-level sidecar)"]
             end
         end
         LB["Azure Load Balancer<br/>(public IP)"]
@@ -45,6 +49,8 @@ graph TB
     PP --> RV1 & RV2 & RV3
     RV1 & RV2 & RV3 --> RT
     PP --> DT
+    CP -.->|"security lessons"| PP
+    CM -.->|"security lessons"| RT
     Istiod -.->|"mTLS certs + xDS config"| PP & RV1 & RV2 & RV3 & RT & DT & GW
     AKS -->|oms_agent| LAW
     AKS -->|monitor_metrics| PROM --> GRAF
@@ -87,7 +93,7 @@ az login
 ./deploy.sh
 ```
 
-`deploy.sh` provisions AKS with the Istio add-on and observability stack, fetches credentials, labels the `default` namespace for sidecar injection, and deploys the `bookinfo` sample app. It does **not** apply any Gateway, VirtualService, traffic-management, or security policies: each concept is an opt-in lesson in the walkthrough below. The external gateway is enabled by default so the ingress lesson can use its public IP; no DNS record or TLS certificate is configured. Set `external_ingress_gateway_enabled = false` in `terraform.tfvars` if you do not want a public gateway.
+`deploy.sh` provisions AKS with the Istio add-on and observability stack, fetches credentials, creates a `bookinfo` namespace labeled for sidecar injection, and deploys the `bookinfo` sample app into it. The `default` namespace is intentionally left **outside** the mesh so the security lessons can call Bookinfo from there as an external/untrusted client. It does **not** apply any Gateway, VirtualService, traffic-management, or security policies: each concept is an opt-in lesson in the walkthrough below. The external gateway is enabled by default so the ingress lesson can use its public IP; no DNS record or TLS certificate is configured. Set `external_ingress_gateway_enabled = false` in `terraform.tfvars` if you do not want a public gateway.
 
 To further customize the deployment (region, node size, ingress gateway placement, a pinned Istio revision, etc.), edit `terraform/terraform.tfvars` as needed.
 
@@ -119,25 +125,47 @@ Every manifest in `kubernetes-manifests/` demonstrates one specific Istio concep
 ```bash
 kubectl get pods -n aks-istio-system                  # istiod
 kubectl get pods -n aks-istio-ingress                  # external ingress gateway (if enabled)
-kubectl get pods -n default -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[*].name}{"\n"}{end}'
+kubectl get pods -n bookinfo -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[*].name}{"\n"}{end}'
 ```
 
 **Expected result:** every `bookinfo` pod lists the app plus an injected `istio-proxy`. On Kubernetes 1.29+ revisions `istio-proxy` may instead run as a *native sidecar* `initContainer` — `kubectl describe pod <pod>` will show it either way.
 
 ### 2. Mutual TLS — zero-trust transport security
 
-**What it demonstrates:** apply `security/peer-authentication-strict.yaml` to put the entire mesh in `STRICT` mTLS mode — every sidecar-to-sidecar connection must be mutually authenticated with certificates `istiod` issues and rotates automatically. There is no app-level TLS code anywhere in `bookinfo`.
+**What it demonstrates:** apply `security/peer-authentication-strict.yaml` to put the `bookinfo` namespace in `STRICT` mTLS mode — every connection to a Bookinfo sidecar must be mutually authenticated with certificates `istiod` issues and rotates automatically. There is no app-level TLS code anywhere in `bookinfo`. (Move the policy to `aks-istio-system` to enforce it mesh-wide instead.)
 
-Apply the policy, then prove plaintext traffic is rejected by running a pod *without* a sidecar (skip injection with an annotation) in the same namespace and trying to call a mesh service directly:
+The security lessons (2 and 4) call Bookinfo **cross-namespace from `default`**, using two long-running client pods:
+
+- `curl-plain` — no sidecar (`default` has no injection label), so it represents a workload outside the mesh.
+- `curl-mesh` — gets a sidecar through a pod-level `istio.io/rev` label, so it is in the mesh with the identity `cluster.local/ns/default/sa/default`.
+
+```bash
+ISTIO_REVISION=$(kubectl get ns bookinfo -o jsonpath='{.metadata.labels.istio\.io/rev}')
+kubectl run curl-plain -n default --image=curlimages/curl --restart=Never --command -- sleep infinity
+kubectl run curl-mesh -n default --image=curlimages/curl --restart=Never \
+  --labels="istio.io/rev=${ISTIO_REVISION}" --command -- sleep infinity
+kubectl wait --for=condition=Ready pod/curl-plain pod/curl-mesh -n default --timeout=120s
+
+# Helper: call a Bookinfo URL from a client pod in default and print the HTTP status
+try() { kubectl exec -n default "$1" -c "$1" -- curl -sS -o /dev/null -w "%{http_code}\n" --max-time 5 "$2"; }
+```
+
+**Baseline (before any policy):** both clients get `200` — Istio defaults to `PERMISSIVE`, which accepts plaintext and mTLS:
+
+```bash
+try curl-plain http://productpage.bookinfo:9080/productpage   # -> 200
+try curl-mesh  http://productpage.bookinfo:9080/productpage   # -> 200
+```
+
+Now apply strict mTLS and repeat:
 
 ```bash
 kubectl apply -f kubernetes-manifests/security/peer-authentication-strict.yaml
-kubectl run plaintext-test --image=curlimages/curl --restart=Never --rm -it \
-  --annotations="sidecar.istio.io/inject=false" -n default -- \
-  curl -sS --max-time 5 http://productpage:9080/productpage
+try curl-plain http://productpage.bookinfo:9080/productpage   # -> curl: (56) Recv failure: Connection reset by peer
+try curl-mesh  http://productpage.bookinfo:9080/productpage   # -> 200 (its sidecar upgrades the call to mTLS)
 ```
 
-**Expected result:** the connection is reset (`curl: (56) Recv failure: Connection reset by peer` or similar) — `productpage`'s own sidecar refuses the plaintext handshake. Delete the `PeerAuthentication` (`kubectl delete peerauthentication default -n aks-istio-system`) and re-run the same command to see it succeed instead.
+**Expected result:** the plaintext client in `default` is reset by `productpage`'s sidecar, while the meshed client in the same namespace — and the ingress gateway — keep working. Delete the policy (`kubectl delete peerauthentication default -n bookinfo`) and `curl-plain` returns `200` again.
 
 ### 3. Traffic management
 
@@ -148,8 +176,8 @@ The deterministic, canary, and header-routing lessons target the `reviews` servi
 ```bash
 kubectl apply -f kubernetes-manifests/traffic-management/destination-rule-reviews.yaml
 kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-all-v1.yaml
-kubectl get destinationrule reviews -n default -o yaml
-kubectl get virtualservice reviews -n default -o yaml
+kubectl get destinationrule reviews -n bookinfo -o yaml
+kubectl get virtualservice reviews -n bookinfo -o yaml
 ```
 
 **3b. Weighted canary rollout.** Shifts traffic between `v1` (stable) and `v3` (red stars) by percentage — the textbook canary-release pattern, with zero redeploys.
@@ -204,19 +232,32 @@ time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" >/dev/null
 
 **What it demonstrates:** with `STRICT` mTLS in place, Istio can enforce access control based on a workload's cryptographically-verified **identity** (its Kubernetes ServiceAccount, expressed as a SPIFFE principal) rather than IP address or network segment — the essence of zero-trust. `authorization-policy-ratings.yaml` allows only the `bookinfo-reviews` ServiceAccount to call `ratings`; everything else is denied by default once any `AuthorizationPolicy` selects a workload.
 
-**Prerequisite:** apply `security/peer-authentication-strict.yaml` from section 2 first.
+**Prerequisite:** apply `security/peer-authentication-strict.yaml` and create the `curl-plain`/`curl-mesh` clients from section 2 first.
 
 ```bash
 kubectl apply -f kubernetes-manifests/security/authorization-policy-ratings.yaml
 
-# Prove it: a pod with no matching ServiceAccount identity gets rejected
-kubectl run curl --image=curlimages/curl -n default --rm -it --restart=Never -- \
-  curl -sS -o /dev/null -w "%{http_code}\n" http://ratings:9080/ratings/0
-# -> 403 RBAC: access denied
+# The meshed client from default is authenticated (mTLS), but its identity
+# (ns/default/sa/default) is not the allowed principal -> rejected by ratings
+kubectl exec -n default curl-mesh -c curl-mesh -- curl -s http://ratings.bookinfo:9080/ratings/0
+# -> RBAC: access denied   (HTTP 403)
 
-# But the app still works end-to-end, because reviews (the allowed identity) still calls ratings on its behalf:
-curl -s "http://${GATEWAY_IP}/productpage" -o /dev/null -w "%{http_code}\n"
-# -> 200
+# The same client can still reach productpage - the policy only selects ratings
+try curl-mesh http://productpage.bookinfo:9080/productpage   # -> 200
+
+# The plaintext client never gets far enough to be authorized - mTLS rejects it first
+try curl-plain http://ratings.bookinfo:9080/ratings/0        # -> curl: (56) Connection reset by peer
+
+# The app still works end-to-end, because reviews (the allowed identity) calls ratings on its behalf:
+curl -s "http://${GATEWAY_IP}/productpage" | grep -c glyphicon-star
+# -> non-zero: star ratings still render for v2/v3
+```
+
+**Clean up the security lessons:**
+
+```bash
+kubectl delete -f kubernetes-manifests/security/
+kubectl delete pod curl-plain curl-mesh -n default
 ```
 
 ### 5. Ingress — Gateway and VirtualService, one concept at a time
@@ -262,7 +303,7 @@ terraform -chdir=terraform output -raw grafana_endpoint
 
 In Grafana, choose **Dashboards > New > Import**, upload [`grafana/istio-service-mesh-dashboard.json`](./grafana/istio-service-mesh-dashboard.json), and select the Prometheus data source that was added by the Azure Monitor workspace integration. The dashboard includes request rate by workload, 5xx response rate, p95 request duration, and request rate by response code. Generate traffic by applying the Gateway and VirtualService lessons and then the traffic-management examples.
 
-> **mTLS limitation:** Microsoft currently documents Istio metrics collection with Azure Managed Prometheus as unsupported when Istio mutual TLS is enabled. Run the dashboard lesson before applying strict mTLS, or remove the `PeerAuthentication` after that lesson with `kubectl delete peerauthentication default -n aks-istio-system`.
+> **mTLS limitation:** Microsoft currently documents Istio metrics collection with Azure Managed Prometheus as unsupported when Istio mutual TLS is enabled. Run the dashboard lesson before applying strict mTLS, or remove the `PeerAuthentication` after that lesson with `kubectl delete peerauthentication default -n bookinfo`.
 
 For official background, see [Collect Istio metrics with Managed Prometheus](https://learn.microsoft.com/azure/azure-monitor/containers/prometheus-istio-integration) and [Connect an Azure Monitor workspace to Azure Managed Grafana](https://learn.microsoft.com/azure/managed-grafana/how-to-connect-azure-monitor-workspace).
 
@@ -339,4 +380,4 @@ Prompts for confirmation, uses the installed Istio revision recorded in Terrafor
 | `403 RBAC: access denied` on requests that should be allowed | Check the `AuthorizationPolicy` `selector` and `principals` match the caller's actual ServiceAccount (`kubectl get pod <pod> -o jsonpath='{.spec.serviceAccountName}'`). |
 | `terraform apply`/`plan` fails with `No Istio add-on revision compatible with Kubernetes ...` | No supported Istio revision for your `location`/`kubernetes_version` combo. Run `az aks mesh get-revisions --location <region> -o table` (requires `aks-preview`) and either adjust `kubernetes_version` or pin a supported `istio_revisions` value in `terraform.tfvars`. |
 | Ingress gateway has no external IP | Confirm `external_ingress_gateway_enabled = true`; Standard Load Balancer provisioning can take a few minutes. Check `kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -w`. |
-| Gateway IP responds but Bookinfo does not load | Apply the Gateway first, then the VirtualService; check `kubectl get gateway,virtualservice -n default` and verify the external gateway selector in `ingress/gateway.yaml`. |
+| Gateway IP responds but Bookinfo does not load | Apply the Gateway first, then the VirtualService; check `kubectl get gateway,virtualservice -n bookinfo` and verify the external gateway selector in `ingress/gateway.yaml`. |

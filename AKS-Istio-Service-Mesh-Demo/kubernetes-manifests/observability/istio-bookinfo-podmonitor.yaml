@@ -2,7 +2,7 @@ apiVersion: azmonitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: istio-bookinfo
-  namespace: default
+  namespace: bookinfo
 spec:
   labelLimit: 63
   labelNameLengthLimit: 511

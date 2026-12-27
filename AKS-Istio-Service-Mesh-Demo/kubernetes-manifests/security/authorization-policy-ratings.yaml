@@ -9,7 +9,7 @@ apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
   name: ratings-allow-reviews-only
-  namespace: default
+  namespace: bookinfo
 spec:
   selector:
     matchLabels:
@@ -18,4 +18,4 @@ spec:
   rules:
     - from:
         - source:
-            principals: ["cluster.local/ns/default/sa/bookinfo-reviews"]
+            principals: ["cluster.local/ns/bookinfo/sa/bookinfo-reviews"]

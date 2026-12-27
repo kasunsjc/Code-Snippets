@@ -5,6 +5,7 @@ apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
   name: ratings
+  namespace: bookinfo
 spec:
   hosts:
     - ratings
@@ -31,6 +32,7 @@ apiVersion: networking.istio.io/v1
 kind: DestinationRule
 metadata:
   name: ratings
+  namespace: bookinfo
 spec:
   host: ratings
   trafficPolicy:
