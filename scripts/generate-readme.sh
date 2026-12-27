@@ -58,7 +58,9 @@ emit_blog_mappings() {
 
 list_example_dirs() {
   if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$REPO_ROOT" ls-tree -d --name-only HEAD
+    git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard \
+      | awk 'index($0, "/") {sub("/.*", ""); print}' \
+      | sort -u
   else
     for dir in "$REPO_ROOT"/*/; do
       basename "$dir"
@@ -66,7 +68,7 @@ list_example_dirs() {
   fi
 }
 
-# Collect all tracked top-level example directories
+# Collect tracked and non-ignored untracked top-level example directories
 declare -a EXAMPLES=()
 while IFS= read -r dirname; do
   [[ -z "$dirname" ]] && continue

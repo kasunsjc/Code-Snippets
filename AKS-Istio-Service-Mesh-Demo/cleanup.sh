@@ -22,6 +22,14 @@ if [[ ! "$CONFIRM" =~ ^[Yy]$ ]]; then
 fi
 
 if [ -d "$TF_DIR" ] && { [ -f "$TF_DIR/terraform.tfstate" ] || [ -f "$TF_DIR/terraform.tfstate.backup" ] || [ -d "$TF_DIR/.terraform" ]; }; then
+    az account show --output none
+    ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
+    if [[ -z "$ARM_SUBSCRIPTION_ID" ]]; then
+        echo "No active Azure subscription. Run 'az account set' before cleanup." >&2
+        exit 1
+    fi
+    export ARM_SUBSCRIPTION_ID
+
     echo -e "${YELLOW}Initializing Terraform for cleanup...${NC}"
     terraform -chdir="$TF_DIR" init -input=false >/dev/null
 

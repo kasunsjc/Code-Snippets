@@ -29,10 +29,16 @@ for cmd in az terraform kubectl jq; do
 done
 echo -e "${GREEN}✓ az, terraform, kubectl, jq found${NC}"
 
-if ! az account show &>/dev/null; then
+if ! az account show --output none; then
     echo -e "${RED}Error: Not logged into Azure. Run 'az login' first.${NC}"
     exit 1
 fi
+ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
+if [[ -z "$ARM_SUBSCRIPTION_ID" ]]; then
+    echo -e "${RED}Error: No active Azure subscription. Run 'az account set' first.${NC}"
+    exit 1
+fi
+export ARM_SUBSCRIPTION_ID
 echo -e "${GREEN}✓ Logged into Azure subscription: $(az account show --query name -o tsv)${NC}"
 
 # aks-preview is only needed for optional day-2 CLI diagnostics

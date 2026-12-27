@@ -91,7 +91,7 @@ az login
 
 To further customize the deployment (region, node size, ingress gateway placement, a pinned Istio revision, etc.), edit `terraform/terraform.tfvars` as needed.
 
-If upgrading a cluster deployed by an earlier version of this demo, run `./cleanup.sh` before deploying this version. That removes the old DNS record and cluster resources; also remove the obsolete DNS and Let's Encrypt entries from your existing `terraform.tfvars`.
+This demo does not provision Azure DNS, cert-manager, Workload Identity, or a demo-managed DNS A record. When upgrading from an older version that created a DNS record, run `./cleanup.sh` first; its legacy cleanup attempts to remove that record only when the previous Terraform state and rendered gateway IP are available. Verify the old record is gone in Azure DNS if it was important to remove. Remove obsolete DNS and Let's Encrypt entries from your existing `terraform.tfvars`.
 
 ---
 
@@ -329,7 +329,7 @@ The add-on uses [canary minor-revision upgrades](https://learn.microsoft.com/azu
 ./cleanup.sh
 ```
 
-Prompts for confirmation, runs `terraform destroy`, removes local state files and the `.terraform` provider cache, and removes the cluster's context/cluster/user entries from your local `~/.kube/config`. If you deployed an earlier version of this demo, run cleanup **before** applying this version so it can remove the legacy Azure DNS A record.
+Prompts for confirmation, runs `terraform destroy`, removes local state files and the `.terraform` provider cache, and removes the cluster's context/cluster/user entries from your local `~/.kube/config`. For state created by an older version, cleanup attempts to remove the legacy demo A record when its Terraform outputs and rendered gateway IP are available; verify its removal in Azure DNS if needed. Current deployments do not create or manage DNS records.
 
 ## Troubleshooting
 
