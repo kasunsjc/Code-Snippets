@@ -150,9 +150,9 @@ kubectl wait --for=condition=Ready pod/curl-plain pod/curl-mesh -n default --tim
 **Baseline (before any policy):** both clients get `200` — Istio defaults to `PERMISSIVE`, which accepts plaintext and mTLS:
 
 ```bash
-kubectl exec -n default curl-plain -- curl -sS -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n default curl-plain -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200
-kubectl exec -n default curl-mesh -- curl -sS -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n default curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200
 ```
 
@@ -160,9 +160,9 @@ Now apply strict mTLS and repeat:
 
 ```bash
 kubectl apply -f kubernetes-manifests/security/peer-authentication-strict.yaml
-kubectl exec -n default curl-plain -- curl -sS -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n default curl-plain -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> curl: (56) Recv failure: Connection reset by peer
-kubectl exec -n default curl-mesh -- curl -sS -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n default curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200 (its sidecar upgrades the call to mTLS)
 ```
 
@@ -240,15 +240,15 @@ kubectl apply -f kubernetes-manifests/security/authorization-policy-ratings.yaml
 
 # The meshed client from default is authenticated (mTLS), but its identity
 # (ns/default/sa/default) is not the allowed principal -> rejected by ratings
-kubectl exec -n default curl-mesh -- curl -s http://ratings.bookinfo:9080/ratings/0
+kubectl exec -n default curl-mesh -- curl -s --max-time 5 http://ratings.bookinfo:9080/ratings/0
 # -> RBAC: access denied   (HTTP 403)
 
 # The same client can still reach productpage - the policy only selects ratings
-kubectl exec -n default curl-mesh -- curl -sS -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n default curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200
 
 # The plaintext client never gets far enough to be authorized - mTLS rejects it first
-kubectl exec -n default curl-plain -- curl -sS -o /dev/null -w "%{http_code}\n" http://ratings.bookinfo:9080/ratings/0
+kubectl exec -n default curl-plain -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://ratings.bookinfo:9080/ratings/0
 # -> curl: (56) Connection reset by peer
 
 # The app still works end-to-end, because reviews (the allowed identity) calls ratings on its behalf:
