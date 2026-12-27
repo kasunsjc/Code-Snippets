@@ -243,8 +243,8 @@
         "allValue": ".*",
         "current": {
           "selected": true,
-          "text": "default",
-          "value": "default"
+          "text": "bookinfo",
+          "value": "bookinfo"
         },
         "hide": 0,
         "includeAll": true,
@@ -254,11 +254,11 @@
         "options": [
           {
             "selected": true,
-            "text": "default",
-            "value": "default"
+            "text": "bookinfo",
+            "value": "bookinfo"
           }
         ],
-        "query": "default",
+        "query": "bookinfo",
         "type": "custom"
       }
     ]
