@@ -218,15 +218,7 @@ if [ -n "$GRAFANA_ENDPOINT" ] && [ "$GRAFANA_ENDPOINT" != "null" ]; then
     echo -e "${BLUE}Azure Managed Grafana:${NC} $GRAFANA_ENDPOINT"
 fi
 echo ""
-echo "Next steps (see README.md 'Demo Walkthrough' for details):"
-if [ "$MONITORING_ENABLED" = "true" ]; then
-    echo "  - Grafana dashboard:   import grafana/istio-service-mesh-dashboard.json into Azure Managed Grafana"
-fi
-echo "  - Gateway listener:   kubectl apply -f kubernetes-manifests/ingress/gateway.yaml"
-echo "  - HTTP routing:        kubectl apply -f kubernetes-manifests/ingress/virtualservice-productpage.yaml"
-echo "  - Deterministic route: kubectl apply -f kubernetes-manifests/traffic-management/destination-rule-reviews.yaml && kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-all-v1.yaml"
-echo "  - Canary rollout:     kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-canary-v3.yaml"
-echo "  - Header-based route: kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-user-routing.yaml"
-echo "  - Fault injection:    kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml"
-echo "  - Strict mTLS:        kubectl apply -f kubernetes-manifests/security/peer-authentication-strict.yaml"
-echo "  - Zero-trust authz:   kubectl apply -f kubernetes-manifests/security/authorization-policy-ratings.yaml"
+echo "Next steps: follow README.md 'Demo walkthrough'. Each lesson has its own"
+echo "Setup and Cleanup, so you can run them in any order from this fresh state:"
+echo "  1. Sidecar injection   2. Ingress          3. Mutual TLS"
+echo "  4. Traffic management  5. Authorization    6. Observability"

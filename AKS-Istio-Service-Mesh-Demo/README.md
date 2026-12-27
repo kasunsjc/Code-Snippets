@@ -111,36 +111,86 @@ Every manifest in `kubernetes-manifests/` demonstrates one specific Istio concep
 | # | Concept | Manifest(s) | What it proves |
 |---|---|---|---|
 | 1 | Sidecar injection | *(automatic — namespace label)* | Every pod gets an Envoy proxy transparently, no app code changes |
-| 2 | Mutual TLS (`STRICT`) | `security/peer-authentication-strict.yaml` | Zero-trust transport: plaintext traffic between mesh workloads is rejected |
-| 3a | Deterministic routing | `traffic-management/destination-rule-reviews.yaml` + `virtualservice-all-v1.yaml` | `VirtualService`/`DestinationRule` override Kubernetes' default round-robin across all pod versions |
-| 3b | Weighted canary rollout | `virtualservice-canary-v3.yaml` | Progressive delivery — shift a % of traffic to a new version without redeploying |
-| 3c | Header-based routing | `virtualservice-user-routing.yaml` | Route specific users/cohorts to a specific version (dogfooding, beta rings) |
-| 3d | Fault injection | `virtualservice-fault-injection.yaml` | Chaos-test downstream latency/timeout handling without touching app code |
-| 4 | Identity-based authorization | `security/authorization-policy-ratings.yaml` | Zero-trust access control keyed on cryptographic workload identity (SPIFFE), not IP/network |
-| 5a | Gateway listener | `ingress/gateway.yaml` | Opens HTTP (80) and HTTPS (443, self-signed) listeners on the AKS-managed external gateway; does not define an application route |
-| 5b | VirtualService route | `ingress/virtualservice-productpage.yaml` | Attaches a route to the Gateway and sends `/productpage` traffic to Bookinfo |
-| 6 | Observability | `kubernetes-manifests/observability/istio-bookinfo-podmonitor.yaml` + `grafana/istio-service-mesh-dashboard.json` | Scrapes Istio pod metrics into Azure Managed Prometheus and visualizes request rate, 5xx rate, and p95 latency |
+| 2a | Gateway listener | `ingress/gateway.yaml` | Opens HTTP (80) and HTTPS (443, self-signed) listeners on the AKS-managed external gateway; does not define an application route |
+| 2b | VirtualService route | `ingress/virtualservice-productpage.yaml` | Attaches a route to the Gateway and sends `/productpage` traffic to Bookinfo |
+| 3 | Mutual TLS (`STRICT`) | `security/peer-authentication-strict.yaml` | Zero-trust transport: plaintext traffic to mesh workloads is rejected |
+| 4a | Deterministic routing | `traffic-management/destination-rule-reviews.yaml` + `virtualservice-all-v1.yaml` | `VirtualService`/`DestinationRule` override Kubernetes' default round-robin across all pod versions |
+| 4b | Weighted canary rollout | `virtualservice-canary-v3.yaml` | Progressive delivery — shift a % of traffic to a new version without redeploying |
+| 4c | Header-based routing | `virtualservice-user-routing.yaml` | Route specific users/cohorts to a specific version (dogfooding, beta rings) |
+| 4d | Fault injection | `virtualservice-fault-injection.yaml` | Chaos-test downstream latency/timeout handling without touching app code |
+| 5 | Identity-based authorization | `security/authorization-policy-ratings.yaml` | Zero-trust access control keyed on cryptographic workload identity (SPIFFE), not IP/network |
+| 6 | Observability | `observability/istio-bookinfo-podmonitor.yaml` + `grafana/istio-service-mesh-dashboard.json` | Scrapes Istio pod metrics into Azure Managed Prometheus and visualizes request rate, 5xx rate, and p95 latency |
+
+**Every lesson is self-contained.** Each one starts from the state `deploy.sh` leaves behind (Bookinfo running in `bookinfo`, no Gateway, routing, or security policies), lists any prerequisites in its own **Setup** block, and ends with a **Cleanup** block that returns the cluster to that starting state. Run the lessons in any order — just run each lesson's Cleanup before starting the next one. All commands are run from this demo's folder.
+
+Bookinfo's `reviews` service has three versions, which makes routing easy to see on the page: `v1` shows **no stars**, `v2` shows **black stars** (`text-black-500`), and `v3` shows **red stars** (`text-red-500`). Only `v2` and `v3` call the `ratings` service.
 
 ### 1. Sidecar injection — the data plane
 
 **What it demonstrates:** Istio's core mechanism — every pod in a labeled namespace gets a second container (`istio-proxy`, an Envoy proxy) injected automatically at admission time. All the concepts below work *because* this proxy transparently intercepts every request in and out of the pod.
 
+**Setup:** none.
+
 ```bash
 kubectl get pods -n aks-istio-system                  # istiod
 kubectl get pods -n aks-istio-ingress                  # external ingress gateway (if enabled)
-kubectl get pods -n bookinfo -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[*].name}{"\n"}{end}'
+kubectl get namespace bookinfo --show-labels           # istio.io/rev=asm-X-Y enables injection
+kubectl get pods -n bookinfo -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.initContainers[*].name} {.spec.containers[*].name}{"\n"}{end}'
 ```
 
-**Expected result:** every `bookinfo` pod lists the app plus an injected `istio-proxy`. On Kubernetes 1.29+ revisions `istio-proxy` may instead run as a *native sidecar* `initContainer` — `kubectl describe pod <pod>` will show it either way.
+**Expected result:** every `bookinfo` pod lists the app plus an injected `istio-proxy`. On Kubernetes 1.29+ revisions `istio-proxy` runs as a *native sidecar* `initContainer`, which is why the command prints both init and regular containers.
 
-### 2. Mutual TLS — zero-trust transport security
+**Cleanup:** none — this lesson only reads state.
 
-**What it demonstrates:** apply `security/peer-authentication-strict.yaml` to put the `bookinfo` namespace in `STRICT` mTLS mode — every connection to a Bookinfo sidecar must be mutually authenticated with certificates `istiod` issues and rotates automatically. There is no app-level TLS code anywhere in `bookinfo`. (Move the policy to `aks-istio-system` to enforce it mesh-wide instead.)
+### 2. Ingress — Gateway and VirtualService, one concept at a time
 
-The security lessons (2 and 4) call Bookinfo **cross-namespace** from two long-running client pods. Mesh membership is controlled with the namespace injection label (the recommended practice), not per-pod labels:
+**What it demonstrates:** how traffic enters the mesh. A `Gateway` and a `VirtualService` have distinct responsibilities, so this lesson applies them separately. It uses the external gateway's public IP over HTTP and HTTPS. The HTTPS listener terminates TLS with the self-signed `bookinfo-gateway-cert` secret that `deploy.sh` creates in `aks-istio-ingress`, so it works with browsers that default to HTTPS, but they will show a certificate warning (choose **Advanced > Proceed**). No DNS name is configured.
+
+**Setup:** get the gateway IP.
+
+```bash
+GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+echo "$GATEWAY_IP"
+```
+
+**2a. Gateway — define the listener.** A Gateway configures the ports, protocols, and accepted hosts for an ingress proxy. It does not decide which application receives a request:
+
+```bash
+kubectl apply -f kubernetes-manifests/ingress/gateway.yaml
+curl -s -o /dev/null -w "%{http_code}\n" "http://${GATEWAY_IP}/productpage"
+# -> 404
+```
+
+The request reaches the gateway, but there is no route to Bookinfo yet.
+
+**2b. VirtualService — define the route.** The VirtualService binds to `bookinfo-gateway`, matches the Bookinfo paths, and forwards them to the `productpage` service:
+
+```bash
+kubectl apply -f kubernetes-manifests/ingress/virtualservice-productpage.yaml
+curl -s -o /dev/null -w "%{http_code}\n" "http://${GATEWAY_IP}/productpage"
+# -> 200
+curl -sk -o /dev/null -w "%{http_code}\n" "https://${GATEWAY_IP}/productpage"   # -k accepts the self-signed cert
+# -> 200
+```
+
+In a browser, open `https://<gateway-ip>/productpage` (the root path `/` is not routed and returns 404). The `*` host allows requests addressed directly to the IP, so no DNS record or `Host` override is needed.
+
+**Cleanup:**
+
+```bash
+kubectl delete -f kubernetes-manifests/ingress/
+```
+
+### 3. Mutual TLS — zero-trust transport security
+
+**What it demonstrates:** `security/peer-authentication-strict.yaml` puts the `bookinfo` namespace in `STRICT` mTLS mode — every connection to a Bookinfo sidecar must be mutually authenticated with certificates `istiod` issues and rotates automatically. There is no app-level TLS code anywhere in `bookinfo`. (Move the policy to `aks-istio-system` to enforce it mesh-wide instead.)
+
+The lesson calls Bookinfo **cross-namespace** from two long-running client pods. Mesh membership is controlled with the namespace injection label (the recommended practice), not per-pod labels:
 
 - `curl-plain` in `default` — `default` has no injection label, so this pod has no sidecar and represents a workload outside the mesh.
 - `curl-mesh` in `mesh-client` — the namespace carries the same `istio.io/rev` label as `bookinfo`, so this pod gets a sidecar and the mesh identity `cluster.local/ns/mesh-client/sa/default`.
+
+**Setup:** create the two client pods.
 
 ```bash
 ISTIO_REVISION=$(kubectl get ns bookinfo -o jsonpath='{.metadata.labels.istio\.io/rev}')
@@ -172,65 +222,90 @@ kubectl exec -n mesh-client curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "
 # -> 200 (its sidecar upgrades the call to mTLS)
 ```
 
-**Expected result:** the plaintext client in `default` is reset by `productpage`'s sidecar, while the meshed client in the same namespace — and the ingress gateway — keep working. Delete the policy (`kubectl delete peerauthentication default -n bookinfo`) and `curl-plain` returns `200` again.
+**Expected result:** the plaintext client in `default` is reset by `productpage`'s sidecar, while the meshed client keeps working. Delete the policy (`kubectl delete -f kubernetes-manifests/security/peer-authentication-strict.yaml`) and `curl-plain` returns `200` again.
 
-### 3. Traffic management
-
-The deterministic, canary, and header-routing lessons target the `reviews` service. The canary and header `VirtualService` objects replace the preceding `reviews` VirtualService. Fault injection is a separate lesson for the `ratings` service. Nothing in this section is applied during initial deployment.
-
-**3a. Deterministic routing (baseline).** By default, Kubernetes' `reviews` Service round-robins across *all* `v1`/`v2`/`v3` pods with no control over the mix. `destination-rule-reviews.yaml` defines named subsets by the `version` pod label; `virtualservice-all-v1.yaml` pins 100% of traffic to `v1` (no star ratings).
+**Cleanup:**
 
 ```bash
+kubectl delete -f kubernetes-manifests/security/peer-authentication-strict.yaml --ignore-not-found
+kubectl delete pod curl-plain -n default
+kubectl delete namespace mesh-client
+```
+
+### 4. Traffic management
+
+The routing lessons (4a-4c) target the `reviews` service; fault injection (4d) targets `ratings`. Each sub-lesson's `reviews` VirtualService replaces the previous one, and each has its own cleanup.
+
+**Setup (for all of section 4):** expose Bookinfo through the gateway and define the `reviews` subsets (`v1`, `v2`, `v3`) that every routing rule below refers to.
+
+```bash
+kubectl apply -f kubernetes-manifests/ingress/
 kubectl apply -f kubernetes-manifests/traffic-management/destination-rule-reviews.yaml
-kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-all-v1.yaml
-kubectl get destinationrule reviews -n bookinfo -o yaml
-kubectl get virtualservice reviews -n bookinfo -o yaml
-```
-
-**3b. Weighted canary rollout.** Shifts traffic between `v1` (stable) and `v3` (red stars) by percentage — the textbook canary-release pattern, with zero redeploys.
-
-```bash
-kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-canary-v3.yaml
-```
-
-**Test it — prove the 90/10 split empirically** (after applying the Gateway and VirtualService lessons in section 5):
-
-```bash
 GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-for i in $(seq 1 20); do
-  curl -s "http://${GATEWAY_IP}/productpage" | grep -o 'color="[a-z]*"'
+```
+
+**4a. Deterministic routing (baseline).** By default, Kubernetes' `reviews` Service round-robins across *all* `v1`/`v2`/`v3` pods. First see the mix, then pin 100% of traffic to `v1` with `virtualservice-all-v1.yaml`:
+
+```bash
+# Before: a mix of no-stars (v1), text-black-500 (v2), and text-red-500 (v3)
+for i in $(seq 1 12); do
+  curl -s "http://${GATEWAY_IP}/productpage" | grep -o -m1 'text-\(black\|red\)-500' || echo "no-stars"
+done | sort | uniq -c
+
+kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-all-v1.yaml
+
+# After: 12 no-stars - every request goes to v1
+for i in $(seq 1 12); do
+  curl -s "http://${GATEWAY_IP}/productpage" | grep -o -m1 'text-\(black\|red\)-500' || echo "no-stars"
 done | sort | uniq -c
 ```
 
-**Expected result:** roughly 18x no-color/blank (v1) vs. 2x `color="red"` (v3) over 20 requests. Re-apply with adjusted weights (e.g. 50/50) and re-run to watch the ratio shift live.
+Cleanup: `kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-all-v1.yaml`
 
-**3c. Header-based routing.** Routes a *specific* end-user to a specific version — useful for internal dogfooding or targeted beta cohorts, independent of weighted rollout.
+**4b. Weighted canary rollout.** Sends 90% of traffic to `v1` (stable) and 10% to `v3` (red stars) — the textbook canary-release pattern, with zero redeploys:
+
+```bash
+kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-canary-v3.yaml
+for i in $(seq 1 20); do
+  curl -s "http://${GATEWAY_IP}/productpage" | grep -o -m1 'text-\(black\|red\)-500' || echo "no-stars"
+done | sort | uniq -c
+```
+
+**Expected result:** roughly 18x `no-stars` (v1) vs. 2x `text-red-500` (v3) over 20 requests. Edit the weights in the manifest (e.g. 50/50), re-apply, and re-run to watch the ratio shift live.
+
+Cleanup: `kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-canary-v3.yaml`
+
+**4c. Header-based routing.** Routes a *specific* end-user to a specific version — useful for internal dogfooding or targeted beta cohorts. User `jason` always gets `v2`; everyone else gets `v1`:
 
 ```bash
 kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-user-routing.yaml
-```
 
-**Test it:** log into the web UI as user `jason` (any password) — you should always see `v2` (black stars); log in as anyone else (or stay logged out) and you always see `v1`. To test without a browser:
-
-```bash
-GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
 COOKIE_JAR=$(mktemp)
 curl -s -c "$COOKIE_JAR" -d "username=jason&password=x" "http://${GATEWAY_IP}/login" >/dev/null
-curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -o 'color="[a-z]*"'
-# -> color="black" every time, regardless of how many times you repeat it
+curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -o -m1 'text-\(black\|red\)-500' || echo "no-stars"
+# -> text-black-500 (v2) every time
+curl -s "http://${GATEWAY_IP}/productpage" | grep -o -m1 'text-\(black\|red\)-500' || echo "no-stars"
+# -> no-stars (v1) every time
 ```
 
-**3d. Fault injection.** Injects a fixed 7s delay into calls to `ratings` — a chaos-engineering technique for validating that callers (timeouts, retries, circuit breakers, user-facing loading states) behave correctly under degraded dependencies, without touching any application code. This lesson creates its own `ratings` `DestinationRule` and `VirtualService`.
+In a browser, sign in as `jason` (any password) to see black stars; sign out to see none.
 
-> **Prerequisite:** `reviews-v1` never calls `ratings` at all (that's why it shows no stars), so the delay is invisible unless `jason` is routed to `v2`/`v3` first — apply **3c or 3b** before this step.
+Cleanup: `kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-user-routing.yaml`
+
+**4d. Fault injection.** Injects a fixed 7s delay into calls to `ratings` for user `jason` — a chaos-engineering technique for validating that callers (timeouts, retries, user-facing error states) behave correctly under degraded dependencies, without touching any application code. The manifest creates its own `ratings` `DestinationRule` and `VirtualService`.
+
+**Setup:** `reviews-v1` never calls `ratings`, so the delay is only visible if `jason` is routed to `v2`. Apply the header-based routing from 4c and log in as `jason`:
+
+```bash
+kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-user-routing.yaml
+COOKIE_JAR=$(mktemp)
+curl -s -c "$COOKIE_JAR" -d "username=jason&password=x" "http://${GATEWAY_IP}/login" >/dev/null
+```
+
+Apply the fault and test:
 
 ```bash
 kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml
-```
-
-**Test it:**
-
-```bash
 time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -o "Error fetching product reviews"
 # -> Error fetching product reviews
 # -> real  0m6.0xxs   (every other user is unaffected and returns immediately)
@@ -242,23 +317,46 @@ time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -o "Erro
 
 ```bash
 sed 's/fixedDelay: 7s/fixedDelay: 2s/' kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml | kubectl apply -f -
-time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -c glyphicon-star
-# -> non-zero (v2 star ratings render)
+time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -o -m1 'text-\(black\|red\)-500'
+# -> text-black-500 (v2 stars render)
 # -> real  0m2.1xxs
 ```
 
-Re-apply the original manifest to go back to the 7s delay, or remove the fault entirely:
+Cleanup:
 
 ```bash
-kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml    # back to 7s
-kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml   # no fault
+kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml
+kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-user-routing.yaml
 ```
 
-### 4. Authorization Policy — zero-trust identity-based access control
+**Cleanup (for all of section 4):** after the sub-lesson cleanups above, remove the shared setup:
+
+```bash
+kubectl delete -f kubernetes-manifests/traffic-management/ --ignore-not-found
+kubectl delete -f kubernetes-manifests/ingress/
+```
+
+### 5. Authorization Policy — zero-trust identity-based access control
 
 **What it demonstrates:** with `STRICT` mTLS in place, Istio can enforce access control based on a workload's cryptographically-verified **identity** (its Kubernetes ServiceAccount, expressed as a SPIFFE principal) rather than IP address or network segment — the essence of zero-trust. `authorization-policy-ratings.yaml` allows only the `bookinfo-reviews` ServiceAccount to call `ratings`; everything else is denied by default once any `AuthorizationPolicy` selects a workload.
 
-**Prerequisite:** apply `security/peer-authentication-strict.yaml` and create the `curl-plain`/`curl-mesh` clients from section 2 first.
+**Setup:** this lesson needs strict mTLS, the two client pods from lesson 3 (see that lesson for what they represent), and the gateway for the end-to-end check.
+
+```bash
+ISTIO_REVISION=$(kubectl get ns bookinfo -o jsonpath='{.metadata.labels.istio\.io/rev}')
+kubectl create namespace mesh-client
+kubectl label namespace mesh-client "istio.io/rev=${ISTIO_REVISION}"
+kubectl run curl-plain -n default --image=curlimages/curl --restart=Never --command -- sleep infinity
+kubectl run curl-mesh -n mesh-client --image=curlimages/curl --restart=Never --command -- sleep infinity
+kubectl wait --for=condition=Ready pod/curl-plain -n default --timeout=120s
+kubectl wait --for=condition=Ready pod/curl-mesh -n mesh-client --timeout=120s
+
+kubectl apply -f kubernetes-manifests/security/peer-authentication-strict.yaml
+kubectl apply -f kubernetes-manifests/ingress/
+GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+```
+
+Apply the policy and test:
 
 ```bash
 kubectl apply -f kubernetes-manifests/security/authorization-policy-ratings.yaml
@@ -274,56 +372,28 @@ kubectl exec -n mesh-client curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "
 
 # The plaintext client never gets far enough to be authorized - mTLS rejects it first
 kubectl exec -n default curl-plain -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://ratings.bookinfo:9080/ratings/0
-# -> curl: (56) Connection reset by peer
-
-# The app still works end-to-end, because reviews (the allowed identity) calls ratings on its behalf.
-# Log in as jason so the request is routed to reviews-v2 (lesson 3c) - reviews-v1 never calls ratings,
-# so an anonymous request may show 0 stars regardless of the policy:
-COOKIE_JAR=$(mktemp)
-curl -s -c "$COOKIE_JAR" -d "username=jason&password=x" "http://${GATEWAY_IP}/login" >/dev/null
-curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -c glyphicon-star
-# -> non-zero: star ratings still render
+# -> curl: (56) Recv failure: Connection reset by peer
 ```
 
-> If `reviews` were blocked from `ratings`, the page would show *"Ratings service is currently unavailable"* instead of stars. Remove the 7s fault-injection lesson (3d) before this check, or `jason`'s request will fail with the timeout error described there.
+**End-to-end check:** the app still works, because `reviews` (the allowed identity) calls `ratings` on the user's behalf. With no `reviews` routing applied, requests round-robin across `v1`/`v2`/`v3`, so star ratings from `v2`/`v3` still render:
 
-**Clean up the security lessons:**
+```bash
+for i in $(seq 1 12); do
+  curl -s "http://${GATEWAY_IP}/productpage" | grep -o -m1 'text-\(black\|red\)-500\|Ratings service is currently unavailable' || echo "no-stars"
+done | sort | uniq -c
+# -> a mix of no-stars, text-black-500, and text-red-500
+```
+
+If `reviews` were blocked from `ratings`, the output would show *"Ratings service is currently unavailable"* instead of `text-black-500`/`text-red-500`.
+
+**Cleanup:**
 
 ```bash
 kubectl delete -f kubernetes-manifests/security/
+kubectl delete -f kubernetes-manifests/ingress/
 kubectl delete pod curl-plain -n default
 kubectl delete namespace mesh-client
 ```
-
-### 5. Ingress — Gateway and VirtualService, one concept at a time
-
-This lesson uses the external gateway's public IP over HTTP and HTTPS. The HTTPS listener terminates TLS with the self-signed `bookinfo-gateway-cert` secret that `deploy.sh` creates in `aks-istio-ingress`, so it works with browsers that default to HTTPS, but they will show a certificate warning (choose **Advanced > Proceed**). No DNS name is configured. Apply the two resources separately to see their distinct responsibilities.
-
-Get the gateway IP:
-
-```bash
-GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-echo "$GATEWAY_IP"
-```
-
-**5a. Gateway — define the listener.** A Gateway configures the ports, protocols, and accepted hosts for an ingress proxy. It does not decide which application receives a request:
-
-```bash
-kubectl apply -f kubernetes-manifests/ingress/gateway.yaml
-curl -i "http://${GATEWAY_IP}/productpage"
-```
-
-At this point the request reaches the gateway, but there is no route to Bookinfo yet.
-
-**5b. VirtualService — define the route.** The VirtualService binds to `bookinfo-gateway`, matches the Bookinfo paths, and forwards them to the `productpage` service:
-
-```bash
-kubectl apply -f kubernetes-manifests/ingress/virtualservice-productpage.yaml
-curl -i "http://${GATEWAY_IP}/productpage"
-curl -ik "https://${GATEWAY_IP}/productpage"   # -k accepts the self-signed cert
-```
-
-Both requests should now return the Bookinfo page. In a browser, open `https://<gateway-ip>/productpage` (the root path `/` is not routed and returns 404). The `*` host allows requests addressed directly to the IP, so no DNS record or `Host` override is needed.
 
 ### 6. Observability — Azure Managed Prometheus + Grafana dashboard
 
@@ -331,15 +401,29 @@ Both requests should now return the Bookinfo page. In a browser, open `https://<
 
 When monitoring is enabled, Azure Monitor installs its `azmonitoring.coreos.com/v1` PodMonitor CRD. `deploy.sh` waits for that CRD and applies `kubernetes-manifests/observability/istio-bookinfo-podmonitor.yaml`, which selects the Bookinfo pods and scrapes the named `http-envoy-prom` endpoint while retaining Istio metrics. This uses Azure Monitor's managed PodMonitor API group, not the upstream Prometheus Operator group.
 
-Open the endpoint and import the included dashboard:
+> **mTLS limitation:** Microsoft currently documents Istio metrics collection with Azure Managed Prometheus as unsupported when Istio mutual TLS is enabled. Make sure the `PeerAuthentication` from lessons 3/5 has been removed (their Cleanup blocks do this).
+
+**Setup:** expose Bookinfo through the gateway and generate some traffic for the dashboard.
+
+```bash
+kubectl apply -f kubernetes-manifests/ingress/
+GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+for i in $(seq 1 200); do curl -s -o /dev/null "http://${GATEWAY_IP}/productpage"; done
+```
+
+Open the Grafana endpoint and import the included dashboard:
 
 ```bash
 terraform -chdir=terraform output -raw grafana_endpoint
 ```
 
-In Grafana, choose **Dashboards > New > Import**, upload [`grafana/istio-service-mesh-dashboard.json`](./grafana/istio-service-mesh-dashboard.json), and select the Prometheus data source that was added by the Azure Monitor workspace integration. The dashboard includes request rate by workload, 5xx response rate, p95 request duration, and request rate by response code. Generate traffic by applying the Gateway and VirtualService lessons and then the traffic-management examples.
+In Grafana, choose **Dashboards > New > Import**, upload [`grafana/istio-service-mesh-dashboard.json`](./grafana/istio-service-mesh-dashboard.json), and select the Prometheus data source that was added by the Azure Monitor workspace integration. The dashboard includes request rate by workload, 5xx response rate, p95 request duration, and request rate by response code. Metrics can take a few minutes to appear.
 
-> **mTLS limitation:** Microsoft currently documents Istio metrics collection with Azure Managed Prometheus as unsupported when Istio mutual TLS is enabled. Run the dashboard lesson before applying strict mTLS, or remove the `PeerAuthentication` after that lesson with `kubectl delete peerauthentication default -n bookinfo`.
+**Cleanup:** the PodMonitor and the imported dashboard are part of the base deployment and can stay. Remove the gateway resources:
+
+```bash
+kubectl delete -f kubernetes-manifests/ingress/
+```
 
 For official background, see [Collect Istio metrics with Managed Prometheus](https://learn.microsoft.com/azure/azure-monitor/containers/prometheus-istio-integration) and [Connect an Azure Monitor workspace to Azure Managed Grafana](https://learn.microsoft.com/azure/managed-grafana/how-to-connect-azure-monitor-workspace).
 
