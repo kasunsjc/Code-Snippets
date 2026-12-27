@@ -33,9 +33,11 @@ graph TB
                 RT["ratings + sidecar"]
                 DT["details + sidecar"]
             end
-            subgraph Default["default namespace — test clients only, outside the mesh (no injection label)"]
+            subgraph Default["default namespace — outside the mesh (no injection label)"]
                 CP["curl-plain (no sidecar)"]
-                CM["curl-mesh (pod-level sidecar)"]
+            end
+            subgraph MeshClient["mesh-client namespace — test client (istio.io/rev=asm-X-Y label)"]
+                CM["curl-mesh + sidecar"]
             end
         end
         LB["Azure Load Balancer<br/>(public IP)"]
@@ -134,17 +136,20 @@ kubectl get pods -n bookinfo -o jsonpath='{range .items[*]}{.metadata.name}{"\t"
 
 **What it demonstrates:** apply `security/peer-authentication-strict.yaml` to put the `bookinfo` namespace in `STRICT` mTLS mode — every connection to a Bookinfo sidecar must be mutually authenticated with certificates `istiod` issues and rotates automatically. There is no app-level TLS code anywhere in `bookinfo`. (Move the policy to `aks-istio-system` to enforce it mesh-wide instead.)
 
-The security lessons (2 and 4) call Bookinfo **cross-namespace from `default`**, using two long-running client pods:
+The security lessons (2 and 4) call Bookinfo **cross-namespace** from two long-running client pods. Mesh membership is controlled with the namespace injection label (the recommended practice), not per-pod labels:
 
-- `curl-plain` — no sidecar (`default` has no injection label), so it represents a workload outside the mesh.
-- `curl-mesh` — gets a sidecar through a pod-level `istio.io/rev` label, so it is in the mesh with the identity `cluster.local/ns/default/sa/default`.
+- `curl-plain` in `default` — `default` has no injection label, so this pod has no sidecar and represents a workload outside the mesh.
+- `curl-mesh` in `mesh-client` — the namespace carries the same `istio.io/rev` label as `bookinfo`, so this pod gets a sidecar and the mesh identity `cluster.local/ns/mesh-client/sa/default`.
 
 ```bash
 ISTIO_REVISION=$(kubectl get ns bookinfo -o jsonpath='{.metadata.labels.istio\.io/rev}')
+kubectl create namespace mesh-client
+kubectl label namespace mesh-client "istio.io/rev=${ISTIO_REVISION}"
+
 kubectl run curl-plain -n default --image=curlimages/curl --restart=Never --command -- sleep infinity
-kubectl run curl-mesh -n default --image=curlimages/curl --restart=Never \
-  --labels="istio.io/rev=${ISTIO_REVISION}" --command -- sleep infinity
-kubectl wait --for=condition=Ready pod/curl-plain pod/curl-mesh -n default --timeout=120s
+kubectl run curl-mesh -n mesh-client --image=curlimages/curl --restart=Never --command -- sleep infinity
+kubectl wait --for=condition=Ready pod/curl-plain -n default --timeout=120s
+kubectl wait --for=condition=Ready pod/curl-mesh -n mesh-client --timeout=120s
 ```
 
 **Baseline (before any policy):** both clients get `200` — Istio defaults to `PERMISSIVE`, which accepts plaintext and mTLS:
@@ -152,7 +157,7 @@ kubectl wait --for=condition=Ready pod/curl-plain pod/curl-mesh -n default --tim
 ```bash
 kubectl exec -n default curl-plain -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200
-kubectl exec -n default curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n mesh-client curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200
 ```
 
@@ -162,7 +167,7 @@ Now apply strict mTLS and repeat:
 kubectl apply -f kubernetes-manifests/security/peer-authentication-strict.yaml
 kubectl exec -n default curl-plain -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> curl: (56) Recv failure: Connection reset by peer
-kubectl exec -n default curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n mesh-client curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200 (its sidecar upgrades the call to mTLS)
 ```
 
@@ -238,13 +243,13 @@ time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" >/dev/null
 ```bash
 kubectl apply -f kubernetes-manifests/security/authorization-policy-ratings.yaml
 
-# The meshed client from default is authenticated (mTLS), but its identity
-# (ns/default/sa/default) is not the allowed principal -> rejected by ratings
-kubectl exec -n default curl-mesh -- curl -s --max-time 5 http://ratings.bookinfo:9080/ratings/0
+# The meshed client is authenticated (mTLS), but its identity
+# (ns/mesh-client/sa/default) is not the allowed principal -> rejected by ratings
+kubectl exec -n mesh-client curl-mesh -- curl -s --max-time 5 http://ratings.bookinfo:9080/ratings/0
 # -> RBAC: access denied   (HTTP 403)
 
 # The same client can still reach productpage - the policy only selects ratings
-kubectl exec -n default curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
+kubectl exec -n mesh-client curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://productpage.bookinfo:9080/productpage
 # -> 200
 
 # The plaintext client never gets far enough to be authorized - mTLS rejects it first
@@ -260,7 +265,8 @@ curl -s "http://${GATEWAY_IP}/productpage" | grep -c glyphicon-star
 
 ```bash
 kubectl delete -f kubernetes-manifests/security/
-kubectl delete pod curl-plain curl-mesh -n default
+kubectl delete pod curl-plain -n default
+kubectl delete namespace mesh-client
 ```
 
 ### 5. Ingress — Gateway and VirtualService, one concept at a time
