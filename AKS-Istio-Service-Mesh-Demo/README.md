@@ -64,7 +64,7 @@ graph TB
 | **Istio add-on** | `istiod` control plane + optional external ingress gateway, via `service_mesh_profile { mode = "Istio" }` | Terraform |
 | Observability (officially verified path) | Log Analytics, Azure Monitor managed Prometheus, Azure Managed Grafana | Terraform |
 | Sample mesh app | Istio's `bookinfo` app (productpage/details/reviews v1-v3/ratings) | `deploy.sh` (`kubectl apply` from the istio/istio release matching the installed revision) |
-| **Gateway lesson** | Public gateway IP only; no DNS, certificate, or app route is configured automatically | Apply the Istio `Gateway` and `VirtualService` separately from `kubernetes-manifests/ingress/` |
+| **Gateway lesson** | Public gateway IP plus a self-signed TLS secret (`bookinfo-gateway-cert`); no DNS or app route is configured automatically | Apply the Istio `Gateway` and `VirtualService` separately from `kubernetes-manifests/ingress/` |
 | Traffic management and security | Optional, independent `DestinationRule`, `VirtualService`, `PeerAuthentication`, and `AuthorizationPolicy` examples | Apply the lesson manifests in `kubernetes-manifests/` as you reach them |
 
 ---
@@ -82,7 +82,8 @@ graph TB
 | **`istioctl` (optional)** | Only needed for advanced day-2 operations such as revision-tag based canary upgrades ([Upgrade the add-on](https://learn.microsoft.com/azure/aks/istio-upgrade)) — not required for this demo. |
 | **AKS cluster version >= 1.23** | Enforced by Terraform/AKS itself; `terraform.tfvars.example` defaults to a recent GA minor version. |
 | No **Open Service Mesh (OSM) add-on** and no **self-managed Istio install** already on the target cluster | The Istio add-on refuses to coexist with either — see [Limitations](#limitations-of-the-aks-istio-add-on). |
-| DNS zone, domain, cert-manager, or Helm | Not required. The optional ingress lesson uses the external gateway's IP over HTTP and does not create DNS records or certificates. |
+| DNS zone, domain, cert-manager, or Helm | Not required. The optional ingress lesson uses the external gateway's IP over HTTP and HTTPS (self-signed certificate) and does not create DNS records. |
+| **openssl** | Used by `deploy.sh` to generate the self-signed certificate for the gateway's HTTPS listener. |
 
 ---
 
@@ -95,7 +96,7 @@ az login
 ./deploy.sh
 ```
 
-`deploy.sh` provisions AKS with the Istio add-on and observability stack, fetches credentials, creates a `bookinfo` namespace labeled for sidecar injection, and deploys the `bookinfo` sample app into it. The `default` namespace is intentionally left **outside** the mesh so the security lessons can call Bookinfo from there as an external/untrusted client. It does **not** apply any Gateway, VirtualService, traffic-management, or security policies: each concept is an opt-in lesson in the walkthrough below. The external gateway is enabled by default so the ingress lesson can use its public IP; no DNS record or TLS certificate is configured. Set `external_ingress_gateway_enabled = false` in `terraform.tfvars` if you do not want a public gateway.
+`deploy.sh` provisions AKS with the Istio add-on and observability stack, fetches credentials, creates a `bookinfo` namespace labeled for sidecar injection, and deploys the `bookinfo` sample app into it. The `default` namespace is intentionally left **outside** the mesh so the security lessons can call Bookinfo from there as an external/untrusted client. It does **not** apply any Gateway, VirtualService, traffic-management, or security policies: each concept is an opt-in lesson in the walkthrough below. The external gateway is enabled by default so the ingress lesson can use its public IP; `deploy.sh` also creates a self-signed TLS secret for its HTTPS listener. No DNS record or trusted certificate is configured. Set `external_ingress_gateway_enabled = false` in `terraform.tfvars` if you do not want a public gateway.
 
 To further customize the deployment (region, node size, ingress gateway placement, a pinned Istio revision, etc.), edit `terraform/terraform.tfvars` as needed.
 
@@ -116,7 +117,7 @@ Every manifest in `kubernetes-manifests/` demonstrates one specific Istio concep
 | 3c | Header-based routing | `virtualservice-user-routing.yaml` | Route specific users/cohorts to a specific version (dogfooding, beta rings) |
 | 3d | Fault injection | `virtualservice-fault-injection.yaml` | Chaos-test downstream latency/timeout handling without touching app code |
 | 4 | Identity-based authorization | `security/authorization-policy-ratings.yaml` | Zero-trust access control keyed on cryptographic workload identity (SPIFFE), not IP/network |
-| 5a | Gateway listener | `ingress/gateway.yaml` | Opens an HTTP listener on the AKS-managed external gateway; does not define an application route |
+| 5a | Gateway listener | `ingress/gateway.yaml` | Opens HTTP (80) and HTTPS (443, self-signed) listeners on the AKS-managed external gateway; does not define an application route |
 | 5b | VirtualService route | `ingress/virtualservice-productpage.yaml` | Attaches a route to the Gateway and sends `/productpage` traffic to Bookinfo |
 | 6 | Observability | `kubernetes-manifests/observability/istio-bookinfo-podmonitor.yaml` + `grafana/istio-service-mesh-dashboard.json` | Scrapes Istio pod metrics into Azure Managed Prometheus and visualizes request rate, 5xx rate, and p95 latency |
 
@@ -271,7 +272,7 @@ kubectl delete namespace mesh-client
 
 ### 5. Ingress — Gateway and VirtualService, one concept at a time
 
-This lesson uses the external gateway's public IP over HTTP. It does not configure a DNS name, TLS, or a certificate. Apply the two resources separately to see their distinct responsibilities.
+This lesson uses the external gateway's public IP over HTTP and HTTPS. The HTTPS listener terminates TLS with the self-signed `bookinfo-gateway-cert` secret that `deploy.sh` creates in `aks-istio-ingress`, so it works with browsers that default to HTTPS, but they will show a certificate warning (choose **Advanced > Proceed**). No DNS name is configured. Apply the two resources separately to see their distinct responsibilities.
 
 Get the gateway IP:
 
@@ -294,9 +295,10 @@ At this point the request reaches the gateway, but there is no route to Bookinfo
 ```bash
 kubectl apply -f kubernetes-manifests/ingress/virtualservice-productpage.yaml
 curl -i "http://${GATEWAY_IP}/productpage"
+curl -ik "https://${GATEWAY_IP}/productpage"   # -k accepts the self-signed cert
 ```
 
-The second request should return the Bookinfo page. The `*` host allows requests addressed directly to the IP, so no DNS record or `Host` override is needed.
+Both requests should now return the Bookinfo page. In a browser, open `https://<gateway-ip>/productpage` (the root path `/` is not routed and returns 404). The `*` host allows requests addressed directly to the IP, so no DNS record or `Host` override is needed.
 
 ### 6. Observability — Azure Managed Prometheus + Grafana dashboard
 

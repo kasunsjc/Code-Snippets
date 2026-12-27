@@ -3,7 +3,9 @@
 # the aks-istio-ingress namespace. This is NOT the Kubernetes Gateway API used
 # by the separate "AKS App Routing (Istio)" add-on - see the root README for
 # the distinction between the two.
-# This lesson opens an HTTP listener only. It does not configure DNS or TLS.
+# This lesson opens an HTTP listener and an HTTPS listener. The HTTPS listener
+# uses the self-signed `bookinfo-gateway-cert` secret that deploy.sh creates in
+# aks-istio-ingress, so browsers show a certificate warning. No DNS is set up.
 apiVersion: networking.istio.io/v1
 kind: Gateway
 metadata:
@@ -17,5 +19,14 @@ spec:
         number: 80
         name: http
         protocol: HTTP
+      hosts:
+        - "*"
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      tls:
+        mode: SIMPLE
+        credentialName: bookinfo-gateway-cert
       hosts:
         - "*"

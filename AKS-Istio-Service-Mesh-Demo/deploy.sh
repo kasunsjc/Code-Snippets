@@ -22,13 +22,13 @@ echo ""
 # Prerequisites
 #############################################
 echo -e "${YELLOW}Checking prerequisites...${NC}"
-for cmd in az terraform kubectl jq; do
+for cmd in az terraform kubectl jq openssl; do
     if ! command -v "$cmd" &>/dev/null; then
         echo -e "${RED}Error: '$cmd' is not installed or not on PATH${NC}"
         exit 1
     fi
 done
-echo -e "${GREEN}✓ az, terraform, kubectl, jq found${NC}"
+echo -e "${GREEN}✓ az, terraform, kubectl, jq, openssl found${NC}"
 
 if ! az account show --output none; then
     echo -e "${RED}Error: Not logged into Azure. Run 'az login' first.${NC}"
@@ -178,6 +178,18 @@ if [ "$EXTERNAL_GATEWAY_ENABLED" = "true" ]; then
         echo -e "${YELLOW}Gateway IP is not ready yet. Check it later with:${NC}"
         echo "  kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress"
     fi
+
+    # Self-signed cert for the gateway's HTTPS listener (demo only - browsers
+    # will show a certificate warning). The secret must live in the gateway's
+    # namespace so the ingress gateway can load it.
+    echo -e "${YELLOW}Creating a self-signed TLS certificate for the gateway...${NC}"
+    CERT_DIR=$(mktemp -d)
+    openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=bookinfo-demo" \
+        -keyout "$CERT_DIR/tls.key" -out "$CERT_DIR/tls.crt" 2>/dev/null
+    kubectl create secret tls bookinfo-gateway-cert -n aks-istio-ingress \
+        --cert="$CERT_DIR/tls.crt" --key="$CERT_DIR/tls.key" --dry-run=client -o yaml | kubectl apply -f -
+    rm -rf "$CERT_DIR"
+    echo -e "${GREEN}✓ TLS secret 'bookinfo-gateway-cert' ready${NC}"
 fi
 echo ""
 
@@ -192,6 +204,7 @@ if [ -n "${GATEWAY_IP:-}" ]; then
     echo "  kubectl apply -f kubernetes-manifests/ingress/gateway.yaml"
     echo "  kubectl apply -f kubernetes-manifests/ingress/virtualservice-productpage.yaml"
     echo "  curl http://$GATEWAY_IP/productpage"
+    echo "  curl -k https://$GATEWAY_IP/productpage   # self-signed cert"
 elif [ "$EXTERNAL_GATEWAY_ENABLED" = "true" ]; then
     echo -e "${YELLOW}Gateway IP not ready yet - check later with:${NC}"
     echo "  kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress"
