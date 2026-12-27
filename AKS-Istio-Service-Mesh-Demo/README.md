@@ -231,9 +231,12 @@ kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-fault-in
 **Test it:**
 
 ```bash
-time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" >/dev/null
-# -> real  0m7.0xxs   (every other user is unaffected and returns immediately)
+time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -o "Error fetching product reviews"
+# -> Error fetching product reviews
+# -> real  0m6.0xxs   (every other user is unaffected and returns immediately)
 ```
+
+**Expected result:** as `jason`, the page loads after ~6s with *"Error fetching product reviews — Sorry, product reviews are currently unavailable for this book."* This is the bug fault injection is meant to uncover: `reviews` waits up to 10s for `ratings`, so it would tolerate the 7s delay, but `productpage` gives `reviews` only a 3s timeout plus 1 retry (~6s total) and gives up first. Remove the fault with `kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml`.
 
 ### 4. Authorization Policy — zero-trust identity-based access control
 

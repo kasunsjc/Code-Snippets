@@ -1,6 +1,6 @@
 # Resilience testing demo: inject a 7s delay for user "jason" calling ratings
-# (via reviews-v2) to observe how productpage's timeout/circuit-breaking
-# behaves without touching any application code.
+# (via reviews-v2). productpage gives up after ~6s (3s timeout + 1 retry),
+# exposing a timeout mismatch without touching any application code.
 apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
