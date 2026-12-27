@@ -33,7 +33,7 @@ graph TB
                 RT["ratings + sidecar"]
                 DT["details + sidecar"]
             end
-            subgraph Default["default namespace (no injection label)"]
+            subgraph Default["default namespace — test clients only, outside the mesh (no injection label)"]
                 CP["curl-plain (no sidecar)"]
                 CM["curl-mesh (pod-level sidecar)"]
             end
@@ -49,8 +49,8 @@ graph TB
     PP --> RV1 & RV2 & RV3
     RV1 & RV2 & RV3 --> RT
     PP --> DT
-    CP -.->|"security lessons"| PP
-    CM -.->|"security lessons"| RT
+    CP -.->|"plaintext: reset under STRICT mTLS"| PP
+    CM -.->|"mTLS: 403 by AuthorizationPolicy"| RT
     Istiod -.->|"mTLS certs + xDS config"| PP & RV1 & RV2 & RV3 & RT & DT & GW
     AKS -->|oms_agent| LAW
     AKS -->|monitor_metrics| PROM --> GRAF
