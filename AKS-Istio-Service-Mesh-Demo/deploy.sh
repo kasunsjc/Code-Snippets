@@ -42,12 +42,14 @@ fi
 export ARM_SUBSCRIPTION_ID
 echo -e "${GREEN}✓ Logged into Azure subscription: $(az account show --query name -o tsv)${NC}"
 
-# aks-preview is only needed for optional day-2 CLI diagnostics
-# (az aks mesh get-revisions / get-upgrades) - install it best-effort.
-if az extension show --name aks-preview &>/dev/null; then
-    az extension update --name aks-preview --only-show-errors || true
-else
-    az extension add --name aks-preview --only-show-errors || true
+# Terraform auto-detects a supported Istio revision with this extension command.
+if ! az extension show --name aks-preview &>/dev/null; then
+    echo -e "${YELLOW}Installing the aks-preview extension required for Istio revision detection...${NC}"
+    az extension add --name aks-preview --only-show-errors
+fi
+if ! az aks mesh get-revisions --help >/dev/null 2>&1; then
+    echo -e "${RED}Error: 'az aks mesh get-revisions' is unavailable. Install or update the aks-preview extension before deploying.${NC}"
+    exit 1
 fi
 echo ""
 

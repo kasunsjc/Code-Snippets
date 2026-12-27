@@ -75,7 +75,7 @@ graph TB
 |---|---|
 | **Azure subscription** with quota for the chosen node VM size (`Standard_D4ds_v5` x 3 by default) | |
 | **Azure CLI >= 2.57.0** | Required by the add-on's `az aks mesh` command group. Run `az --version`. |
-| **`aks-preview` CLI extension** | Only needed for optional day-2 diagnostics (`az aks mesh get-revisions`, `az aks mesh get-upgrades`). `deploy.sh` installs/updates it best-effort; not required for the Terraform-driven deploy in this demo. |
+| **`aks-preview` CLI extension** | Required by `deploy.sh` to verify that `az aks mesh get-revisions` is available for Istio revision discovery before Terraform runs. The script installs it if missing and stops if the command remains unavailable. It also provides optional day-2 diagnostics such as `az aks mesh get-upgrades`. |
 | **Terraform >= 1.6** | Provisions the AKS cluster with the add-on enabled. |
 | **kubectl** | Any recent version compatible with your target Kubernetes version. |
 | **jq** | Used by `deploy.sh` (to parse Terraform outputs) and by Terraform itself, via `terraform/scripts/default-istio-revision.sh`, to auto-detect a supported Istio revision when `istio_revisions` is left empty. |
