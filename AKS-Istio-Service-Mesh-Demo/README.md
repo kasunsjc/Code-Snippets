@@ -236,7 +236,23 @@ time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -o "Erro
 # -> real  0m6.0xxs   (every other user is unaffected and returns immediately)
 ```
 
-**Expected result:** as `jason`, the page loads after ~6s with *"Error fetching product reviews — Sorry, product reviews are currently unavailable for this book."* This is the bug fault injection is meant to uncover: `reviews` waits up to 10s for `ratings`, so it would tolerate the 7s delay, but `productpage` gives `reviews` only a 3s timeout plus 1 retry (~6s total) and gives up first. Remove the fault with `kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml`.
+**Expected result:** as `jason`, the page loads after ~6s with *"Error fetching product reviews — Sorry, product reviews are currently unavailable for this book."* This is the bug fault injection is meant to uncover: `reviews` waits up to 10s for `ratings`, so it would tolerate the 7s delay, but `productpage` gives `reviews` only a 3s timeout plus 1 retry (~6s total) and gives up first.
+
+**Variation: a delay the app *can* tolerate.** Lower the delay below `productpage`'s 3s timeout and the same request succeeds, just slower — showing the failure above is caused by the timeout mismatch, not by the delay itself:
+
+```bash
+sed 's/fixedDelay: 7s/fixedDelay: 2s/' kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml | kubectl apply -f -
+time curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -c glyphicon-star
+# -> non-zero (v2 star ratings render)
+# -> real  0m2.1xxs
+```
+
+Re-apply the original manifest to go back to the 7s delay, or remove the fault entirely:
+
+```bash
+kubectl apply -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml    # back to 7s
+kubectl delete -f kubernetes-manifests/traffic-management/virtualservice-fault-injection.yaml   # no fault
+```
 
 ### 4. Authorization Policy — zero-trust identity-based access control
 
