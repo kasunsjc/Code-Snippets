@@ -38,6 +38,23 @@ if [ -d "$TF_DIR" ] && { [ -f "$TF_DIR/terraform.tfstate" ] || [ -f "$TF_DIR/ter
     # outputs that reference them can no longer be read from state.
     CLUSTER_NAME=$(terraform -chdir="$TF_DIR" output -raw aks_cluster_name 2>/dev/null || true)
     RESOURCE_GROUP=$(terraform -chdir="$TF_DIR" output -raw resource_group_name 2>/dev/null || true)
+    ISTIO_REVISIONS=$(terraform -chdir="$TF_DIR" output -json istio_revisions 2>/dev/null || true)
+    ISTIO_REVISIONS_COMPACT=$(printf '%s' "$ISTIO_REVISIONS" | tr -d '[:space:]')
+    ISTIO_REVISION_PATTERN='^\["asm-[0-9]+-[0-9]+"(,"asm-[0-9]+-[0-9]+")*\]$'
+    if [[ ! "$ISTIO_REVISIONS_COMPACT" =~ $ISTIO_REVISION_PATTERN ]]; then
+        ISTIO_REVISIONS=$(printf 'var.istio_revisions\n' | terraform -chdir="$TF_DIR" console -no-color 2>/dev/null || true)
+        ISTIO_REVISIONS_COMPACT=$(printf '%s' "$ISTIO_REVISIONS" | tr -d '[:space:]')
+        if [[ "$ISTIO_REVISIONS_COMPACT" == tolist\(*\) ]]; then
+            ISTIO_REVISIONS_COMPACT="${ISTIO_REVISIONS_COMPACT#tolist(}"
+            ISTIO_REVISIONS_COMPACT="${ISTIO_REVISIONS_COMPACT%)}"
+        fi
+        ISTIO_REVISIONS_COMPACT="${ISTIO_REVISIONS_COMPACT/,]/]}"
+    fi
+    if [[ ! "$ISTIO_REVISIONS_COMPACT" =~ $ISTIO_REVISION_PATTERN ]]; then
+        echo "Could not read the installed Istio revision from Terraform state or configuration; refusing to run a live revision lookup during destroy." >&2
+        echo "Set istio_revisions in terraform.tfvars to the revision installed on this cluster, then retry cleanup." >&2
+        exit 1
+    fi
     DNS_ZONE_NAME=$(terraform -chdir="$TF_DIR" output -raw dns_zone_name 2>/dev/null || true)
     DNS_ZONE_RESOURCE_GROUP=$(terraform -chdir="$TF_DIR" output -raw dns_zone_resource_group 2>/dev/null || true)
     BOOKINFO_SUBDOMAIN=$(terraform -chdir="$TF_DIR" output -raw bookinfo_subdomain 2>/dev/null || true)
@@ -68,7 +85,7 @@ if [ -d "$TF_DIR" ] && { [ -f "$TF_DIR/terraform.tfstate" ] || [ -f "$TF_DIR/ter
     fi
 
     echo -e "${YELLOW}Running terraform destroy...${NC}"
-    terraform -chdir="$TF_DIR" destroy -auto-approve
+    terraform -chdir="$TF_DIR" destroy -auto-approve -var="istio_revisions=$ISTIO_REVISIONS_COMPACT"
     echo -e "${GREEN}✓ Azure resources destroyed${NC}"
 else
     echo -e "${YELLOW}No Terraform state found - skipping destroy${NC}"

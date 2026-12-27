@@ -329,7 +329,7 @@ The add-on uses [canary minor-revision upgrades](https://learn.microsoft.com/azu
 ./cleanup.sh
 ```
 
-Prompts for confirmation, runs `terraform destroy`, removes local state files and the `.terraform` provider cache, and removes the cluster's context/cluster/user entries from your local `~/.kube/config`. For state created by an older version, cleanup attempts to remove the legacy demo A record when its Terraform outputs and rendered gateway IP are available; verify its removal in Azure DNS if needed. Current deployments do not create or manage DNS records.
+Prompts for confirmation, uses the installed Istio revision recorded in Terraform state (or the configured revision as a fallback) for `terraform destroy`, so teardown does not depend on a live Azure compatibility lookup. It then removes local state files and the `.terraform` provider cache, and removes the cluster's context/cluster/user entries from your local `~/.kube/config`. If no revision is available from state or configuration, cleanup stops and asks you to set the installed revision in `terraform.tfvars`. For state created by an older version, cleanup attempts to remove the legacy demo A record when its Terraform outputs and rendered gateway IP are available; verify its removal in Azure DNS if needed. Current deployments do not create or manage DNS records.
 
 ## Troubleshooting
 
