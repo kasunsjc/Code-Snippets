@@ -276,10 +276,16 @@ kubectl exec -n mesh-client curl-mesh -- curl -sS --max-time 5 -o /dev/null -w "
 kubectl exec -n default curl-plain -- curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" http://ratings.bookinfo:9080/ratings/0
 # -> curl: (56) Connection reset by peer
 
-# The app still works end-to-end, because reviews (the allowed identity) calls ratings on its behalf:
-curl -s "http://${GATEWAY_IP}/productpage" | grep -c glyphicon-star
-# -> non-zero: star ratings still render for v2/v3
+# The app still works end-to-end, because reviews (the allowed identity) calls ratings on its behalf.
+# Log in as jason so the request is routed to reviews-v2 (lesson 3c) - reviews-v1 never calls ratings,
+# so an anonymous request may show 0 stars regardless of the policy:
+COOKIE_JAR=$(mktemp)
+curl -s -c "$COOKIE_JAR" -d "username=jason&password=x" "http://${GATEWAY_IP}/login" >/dev/null
+curl -s -b "$COOKIE_JAR" "http://${GATEWAY_IP}/productpage" | grep -c glyphicon-star
+# -> non-zero: star ratings still render
 ```
+
+> If `reviews` were blocked from `ratings`, the page would show *"Ratings service is currently unavailable"* instead of stars. Remove the 7s fault-injection lesson (3d) before this check, or `jason`'s request will fail with the timeout error described there.
 
 **Clean up the security lessons:**
 
