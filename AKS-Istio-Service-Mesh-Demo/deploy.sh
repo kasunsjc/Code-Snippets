@@ -22,13 +22,13 @@ echo ""
 # Prerequisites
 #############################################
 echo -e "${YELLOW}Checking prerequisites...${NC}"
-for cmd in az terraform kubectl jq openssl; do
+for cmd in az terraform kubectl jq openssl curl; do
     if ! command -v "$cmd" &>/dev/null; then
         echo -e "${RED}Error: '$cmd' is not installed or not on PATH${NC}"
         exit 1
     fi
 done
-echo -e "${GREEN}✓ az, terraform, kubectl, jq, openssl found${NC}"
+echo -e "${GREEN}✓ az, terraform, kubectl, jq, openssl, curl found${NC}"
 
 if ! az account show --output none; then
     echo -e "${RED}Error: Not logged into Azure. Run 'az login' first.${NC}"
@@ -109,12 +109,13 @@ if [ "$MONITORING_ENABLED" = "true" ]; then
 
     echo -e "${YELLOW}Configuring Istio proxy metric scraping...${NC}"
     kubectl apply -f "$OBSERVABILITY_DIR/istio-bookinfo-podmonitor.yaml"
-    echo -e "${GREEN}✓ Istio PodMonitor applied${NC}"
+    kubectl apply -f "$OBSERVABILITY_DIR/istio-control-plane-podmonitor.yaml"
+    echo -e "${GREEN}✓ Istio PodMonitors applied (Bookinfo, istiod, ingress gateway)${NC}"
     echo ""
 
     # Terraform grants you 'Grafana Admin'; the role can take a few minutes to
     # propagate, so retry until the Prometheus data source is visible.
-    echo -e "${YELLOW}Importing the Istio dashboard into Azure Managed Grafana...${NC}"
+    echo -e "${YELLOW}Importing the official Istio dashboards into Azure Managed Grafana...${NC}"
     if ! az extension show --name amg &>/dev/null; then
         az extension add --name amg --only-show-errors
     fi
@@ -129,14 +130,22 @@ if [ "$MONITORING_ENABLED" = "true" ]; then
         sleep 20
     done
     if [ -n "$PROM_UID" ]; then
-        DASHBOARD_FILE=$(mktemp)
-        sed "s/\${DS_PROMETHEUS}/$PROM_UID/g" "$SCRIPT_DIR/grafana/istio-service-mesh-dashboard.json" > "$DASHBOARD_FILE"
-        az grafana dashboard import -g "$RESOURCE_GROUP" -n "$GRAFANA_NAME" \
-            --definition "$DASHBOARD_FILE" --overwrite true --output none
-        rm -f "$DASHBOARD_FILE"
-        echo -e "${GREEN}✓ Dashboard 'AKS Istio Service Mesh' imported${NC}"
+        # Official Istio dashboards from grafana.com (the same ones self-hosted
+        # Istio ships in samples/addons). A fixed uid makes re-runs overwrite.
+        for dashboard in 7639:istio-mesh 7636:istio-service 7630:istio-workload \
+            7645:istio-control-plane 11829:istio-performance; do
+            DASHBOARD_ID="${dashboard%%:*}"
+            DASHBOARD_FILE=$(mktemp)
+            curl -fsSL "https://grafana.com/api/dashboards/$DASHBOARD_ID/revisions/latest/download" |
+                sed "s/\${DS_PROMETHEUS}/$PROM_UID/g" |
+                jq --arg uid "${dashboard#*:}" '.uid = $uid' > "$DASHBOARD_FILE"
+            az grafana dashboard import -g "$RESOURCE_GROUP" -n "$GRAFANA_NAME" \
+                --definition "$DASHBOARD_FILE" --overwrite true --output none
+            echo -e "${GREEN}✓ Imported $(jq -r .title "$DASHBOARD_FILE")${NC}"
+            rm -f "$DASHBOARD_FILE"
+        done
     else
-        echo -e "${YELLOW}Grafana access not ready yet; import grafana/istio-service-mesh-dashboard.json manually later.${NC}"
+        echo -e "${YELLOW}Grafana access not ready yet; import dashboards 7639, 7636, 7630, 7645 and 11829 manually later.${NC}"
     fi
     echo ""
 fi
@@ -244,7 +253,7 @@ fi
 GRAFANA_ENDPOINT=$(terraform -chdir="$TF_DIR" output -raw grafana_endpoint 2>/dev/null || true)
 if [ -n "$GRAFANA_ENDPOINT" ] && [ "$GRAFANA_ENDPOINT" != "null" ]; then
     echo -e "${BLUE}Azure Managed Grafana:${NC} $GRAFANA_ENDPOINT"
-    echo -e "${BLUE}Istio dashboard:${NC}       $GRAFANA_ENDPOINT/d/aks-istio-service-mesh"
+    echo -e "${BLUE}Istio dashboards:${NC}      $GRAFANA_ENDPOINT/d/istio-mesh (Mesh), istio-service, istio-workload, istio-control-plane, istio-performance"
 fi
 echo ""
 echo "Next steps: follow README.md 'Demo walkthrough'. Each lesson has its own"

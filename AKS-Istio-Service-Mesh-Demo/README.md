@@ -84,6 +84,7 @@ graph TB
 | No **Open Service Mesh (OSM) add-on** and no **self-managed Istio install** already on the target cluster | The Istio add-on refuses to coexist with either — see [Limitations](#limitations-of-the-aks-istio-add-on). |
 | DNS zone, domain, cert-manager, or Helm | Not required. The optional ingress lesson uses the external gateway's IP over HTTP and HTTPS (self-signed certificate) and does not create DNS records. |
 | **openssl** | Used by `deploy.sh` to generate the self-signed certificate for the gateway's HTTPS listener. |
+| **curl** | Used by `deploy.sh` to download the official Istio Grafana dashboards, and by the walkthrough tests. |
 
 ---
 
@@ -119,7 +120,7 @@ Every manifest in `kubernetes-manifests/` demonstrates one specific Istio concep
 | 4c | Header-based routing | `virtualservice-user-routing.yaml` | Route specific users/cohorts to a specific version (dogfooding, beta rings) |
 | 4d | Fault injection | `virtualservice-fault-injection.yaml` | Chaos-test downstream latency/timeout handling without touching app code |
 | 5 | Identity-based authorization | `security/authorization-policy-ratings.yaml` | Zero-trust access control keyed on cryptographic workload identity (SPIFFE), not IP/network |
-| 6 | Observability | `observability/istio-bookinfo-podmonitor.yaml` + `grafana/istio-service-mesh-dashboard.json` | Scrapes Istio pod metrics into Azure Managed Prometheus and visualizes request rate, 5xx rate, and p95 latency |
+| 6 | Observability | `observability/*-podmonitor.yaml` + official Istio Grafana dashboards | Scrapes sidecar, ingress gateway, and istiod metrics into Azure Managed Prometheus and views them in the official Istio Mesh, Service, Workload, Control Plane, and Performance dashboards |
 
 **Every lesson is self-contained.** Each one starts from the state `deploy.sh` leaves behind (Bookinfo running in `bookinfo`, no Gateway, routing, or security policies), lists any prerequisites in its own **Setup** block, and ends with a **Cleanup** block that returns the cluster to that starting state. Run the lessons in any order — just run each lesson's Cleanup before starting the next one. All commands are run from this demo's folder.
 
@@ -395,15 +396,20 @@ kubectl delete pod curl-plain -n default
 kubectl delete namespace mesh-client
 ```
 
-### 6. Observability — Azure Managed Prometheus + Grafana dashboard
+### 6. Observability — Azure Managed Prometheus + official Istio dashboards
 
 **What it demonstrates:** Istio proxies emit request and latency metrics without application instrumentation. Terraform provisions an Azure Monitor workspace for managed Prometheus, Azure Managed Grafana, the workspace integration, and the Grafana managed identity's `Monitoring Data Reader` role. The integration automatically adds the Prometheus data source to Grafana.
 
-When monitoring is enabled, Azure Monitor installs its `azmonitoring.coreos.com/v1` PodMonitor CRD. `deploy.sh` waits for that CRD and applies `kubernetes-manifests/observability/istio-bookinfo-podmonitor.yaml`, which selects the Bookinfo pods and scrapes the named `http-envoy-prom` endpoint while retaining Istio metrics. This uses Azure Monitor's managed PodMonitor API group, not the upstream Prometheus Operator group.
+When monitoring is enabled, Azure Monitor installs its `azmonitoring.coreos.com/v1` PodMonitor CRD. `deploy.sh` waits for that CRD and applies two manifests from `kubernetes-manifests/observability/`. They use Azure Monitor's managed PodMonitor API group, not the upstream Prometheus Operator group.
+
+| Manifest | Scrapes | Feeds |
+|---|---|---|
+| `istio-bookinfo-podmonitor.yaml` | Bookinfo sidecars (`http-envoy-prom`): `istio_*` and `envoy_cluster_upstream_cx_active` | Mesh, Service, Workload, Performance |
+| `istio-control-plane-podmonitor.yaml` | istiod in `aks-istio-system` (port `http-monitoring`, labelled `app="istiod"`) and the external ingress gateway | Control Plane, Performance, ingress traffic in Mesh/Service/Workload |
 
 > **mTLS limitation:** Microsoft currently documents Istio metrics collection with Azure Managed Prometheus as unsupported when Istio mutual TLS is enabled. Make sure the `PeerAuthentication` from lessons 3/5 has been removed (their Cleanup blocks do this).
 
-**Setup:** expose Bookinfo through the gateway and generate some traffic for the dashboard.
+**Setup:** expose Bookinfo through the gateway and generate some traffic for the dashboards.
 
 ```bash
 kubectl apply -f kubernetes-manifests/ingress/
@@ -411,17 +417,27 @@ GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingr
 for i in $(seq 1 200); do curl -s -o /dev/null "http://${GATEWAY_IP}/productpage"; done
 ```
 
-`deploy.sh` has already imported the **AKS Istio Service Mesh** dashboard (Terraform grants you the `Grafana Admin` role so the script can do this). Open it directly:
+`deploy.sh` has already imported the official Istio dashboards from grafana.com. These are the same dashboards that self-hosted Istio installs with `samples/addons/grafana.yaml`. Terraform grants you the `Grafana Admin` role so the script can import them, and each one gets a fixed uid so re-running `deploy.sh` overwrites it instead of creating a duplicate.
+
+| Dashboard | grafana.com ID | URL path | What to look at |
+|---|---|---|---|
+| Istio Mesh | [7639](https://grafana.com/grafana/dashboards/7639) | `/d/istio-mesh` | Global request volume, success rate, 4xx/5xx, per-service table |
+| Istio Service | [7636](https://grafana.com/grafana/dashboards/7636) | `/d/istio-service` | Pick `productpage.bookinfo.svc.cluster.local`: client/server request rate, latency, inbound workloads |
+| Istio Workload | [7630](https://grafana.com/grafana/dashboards/7630) | `/d/istio-workload` | Pick namespace `bookinfo` and a workload such as `reviews-v3`: inbound and outbound traffic |
+| Istio Control Plane | [7645](https://grafana.com/grafana/dashboards/7645) | `/d/istio-control-plane` | istiod version, XDS connections and pushes, sidecar injections, istiod CPU/memory |
+| Istio Performance | [11829](https://grafana.com/grafana/dashboards/11829) | `/d/istio-performance` | Sidecar and istiod CPU/memory |
+
+Open the Mesh dashboard:
 
 ```bash
-echo "$(terraform -chdir=terraform output -raw grafana_endpoint)/d/aks-istio-service-mesh"
+echo "$(terraform -chdir=terraform output -raw grafana_endpoint)/d/istio-mesh"
 ```
 
-The dashboard shows request rate by workload, 5xx response rate, p95 request duration, and request rate by response code for the `bookinfo` namespace. Metrics take 1–2 minutes to appear after the traffic loop.
+Metrics take 1–2 minutes to appear after the traffic loop. Try running lesson 4b (canary) or 4d (fault injection) while the Mesh and Service dashboards are open to see the request split and the errors.
 
-To re-import it manually (for example after editing the JSON), choose **Dashboards > New > Import** in Grafana, upload [`grafana/istio-service-mesh-dashboard.json`](./grafana/istio-service-mesh-dashboard.json), and pick the `Managed_Prometheus_...` data source.
+> **AKS differences:** these dashboards target self-hosted Istio, so a few panels stay empty on the add-on. The Performance dashboard's ingress gateway panels look for pods named `istio-ingressgateway-*`, while AKS names them `aks-istio-ingressgateway-external-*`. Panels that use `container_fs_usage_bytes` are empty because Azure Managed Prometheus doesn't collect that cAdvisor metric by default.
 
-**Cleanup:** the PodMonitor and the imported dashboard are part of the base deployment and can stay. Remove the gateway resources:
+**Cleanup:** the PodMonitors and the imported dashboards are part of the base deployment and can stay. Remove the gateway resources:
 
 ```bash
 kubectl delete -f kubernetes-manifests/ingress/

@@ -1,0 +1,41 @@
+# Scrapes istiod (pilot_*, go_*, process_* metrics) for the official Istio
+# Control Plane and Performance dashboards. podTargetLabels copies the pod's
+# 'app' label onto every series because those dashboards filter on app="istiod".
+apiVersion: azmonitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istiod
+  namespace: aks-istio-system
+spec:
+  selector:
+    matchLabels:
+      app: istiod
+  podTargetLabels:
+    - app
+  podMetricsEndpoints:
+    - port: http-monitoring
+      path: /metrics
+      interval: 30s
+---
+# Scrapes the external ingress gateway so traffic entering the mesh shows up
+# in the Mesh, Service, and Workload dashboards.
+apiVersion: azmonitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-ingressgateway
+  namespace: aks-istio-ingress
+spec:
+  selector:
+    matchLabels:
+      app: aks-istio-ingressgateway-external
+  podTargetLabels:
+    - app
+  podMetricsEndpoints:
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      interval: 30s
+      metricRelabelings:
+        - sourceLabels:
+            - __name__
+          action: keep
+          regex: istio_.*
