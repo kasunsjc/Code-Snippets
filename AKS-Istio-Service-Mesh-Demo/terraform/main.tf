@@ -91,6 +91,16 @@ resource "azurerm_role_assignment" "grafana_monitoring_reader" {
   principal_id         = azurerm_dashboard_grafana.this[0].identity[0].principal_id
 }
 
+data "azurerm_client_config" "current" {}
+
+# Lets the user running Terraform sign in to Grafana and import dashboards.
+resource "azurerm_role_assignment" "grafana_admin_current_user" {
+  count                = var.enable_monitoring ? 1 : 0
+  scope                = azurerm_dashboard_grafana.this[0].id
+  role_definition_name = "Grafana Admin"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
 # --- AKS cluster with the Istio-based service mesh add-on ----------------------
 
 resource "azurerm_kubernetes_cluster" "this" {

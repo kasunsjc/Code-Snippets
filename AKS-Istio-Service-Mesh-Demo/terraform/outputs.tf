@@ -39,6 +39,10 @@ output "grafana_endpoint" {
   value = var.enable_monitoring ? azurerm_dashboard_grafana.this[0].endpoint : null
 }
 
+output "grafana_name" {
+  value = var.enable_monitoring ? azurerm_dashboard_grafana.this[0].name : null
+}
+
 output "monitoring_enabled" {
   value = var.enable_monitoring
 }

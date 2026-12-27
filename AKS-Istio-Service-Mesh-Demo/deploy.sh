@@ -111,6 +111,34 @@ if [ "$MONITORING_ENABLED" = "true" ]; then
     kubectl apply -f "$OBSERVABILITY_DIR/istio-bookinfo-podmonitor.yaml"
     echo -e "${GREEN}✓ Istio PodMonitor applied${NC}"
     echo ""
+
+    # Terraform grants you 'Grafana Admin'; the role can take a few minutes to
+    # propagate, so retry until the Prometheus data source is visible.
+    echo -e "${YELLOW}Importing the Istio dashboard into Azure Managed Grafana...${NC}"
+    if ! az extension show --name amg &>/dev/null; then
+        az extension add --name amg --only-show-errors
+    fi
+    GRAFANA_NAME=$(terraform -chdir="$TF_DIR" output -raw grafana_name)
+    PROM_UID=""
+    for _ in $(seq 1 30); do
+        PROM_UID=$(az grafana data-source list -g "$RESOURCE_GROUP" -n "$GRAFANA_NAME" \
+            --query "[?type=='prometheus'].uid | [0]" -o tsv 2>/dev/null || true)
+        if [ -n "$PROM_UID" ]; then
+            break
+        fi
+        sleep 20
+    done
+    if [ -n "$PROM_UID" ]; then
+        DASHBOARD_FILE=$(mktemp)
+        sed "s/\${DS_PROMETHEUS}/$PROM_UID/g" "$SCRIPT_DIR/grafana/istio-service-mesh-dashboard.json" > "$DASHBOARD_FILE"
+        az grafana dashboard import -g "$RESOURCE_GROUP" -n "$GRAFANA_NAME" \
+            --definition "$DASHBOARD_FILE" --overwrite true --output none
+        rm -f "$DASHBOARD_FILE"
+        echo -e "${GREEN}✓ Dashboard 'AKS Istio Service Mesh' imported${NC}"
+    else
+        echo -e "${YELLOW}Grafana access not ready yet; import grafana/istio-service-mesh-dashboard.json manually later.${NC}"
+    fi
+    echo ""
 fi
 
 echo -e "${YELLOW}Waiting for istiod ($ISTIO_REVISION) to be ready...${NC}"
@@ -216,6 +244,7 @@ fi
 GRAFANA_ENDPOINT=$(terraform -chdir="$TF_DIR" output -raw grafana_endpoint 2>/dev/null || true)
 if [ -n "$GRAFANA_ENDPOINT" ] && [ "$GRAFANA_ENDPOINT" != "null" ]; then
     echo -e "${BLUE}Azure Managed Grafana:${NC} $GRAFANA_ENDPOINT"
+    echo -e "${BLUE}Istio dashboard:${NC}       $GRAFANA_ENDPOINT/d/aks-istio-service-mesh"
 fi
 echo ""
 echo "Next steps: follow README.md 'Demo walkthrough'. Each lesson has its own"

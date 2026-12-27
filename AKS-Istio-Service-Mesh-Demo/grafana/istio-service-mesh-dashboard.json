@@ -270,7 +270,7 @@
   "timepicker": {},
   "timezone": "browser",
   "title": "AKS Istio Service Mesh",
-  "uid": null,
+  "uid": "aks-istio-service-mesh",
   "version": 1,
   "weekStart": ""
 }

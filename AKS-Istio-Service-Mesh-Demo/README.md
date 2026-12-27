@@ -411,13 +411,15 @@ GATEWAY_IP=$(kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingr
 for i in $(seq 1 200); do curl -s -o /dev/null "http://${GATEWAY_IP}/productpage"; done
 ```
 
-Open the Grafana endpoint and import the included dashboard:
+`deploy.sh` has already imported the **AKS Istio Service Mesh** dashboard (Terraform grants you the `Grafana Admin` role so the script can do this). Open it directly:
 
 ```bash
-terraform -chdir=terraform output -raw grafana_endpoint
+echo "$(terraform -chdir=terraform output -raw grafana_endpoint)/d/aks-istio-service-mesh"
 ```
 
-In Grafana, choose **Dashboards > New > Import**, upload [`grafana/istio-service-mesh-dashboard.json`](./grafana/istio-service-mesh-dashboard.json), and select the Prometheus data source that was added by the Azure Monitor workspace integration. The dashboard includes request rate by workload, 5xx response rate, p95 request duration, and request rate by response code. Metrics can take a few minutes to appear.
+The dashboard shows request rate by workload, 5xx response rate, p95 request duration, and request rate by response code for the `bookinfo` namespace. Metrics take 1–2 minutes to appear after the traffic loop.
+
+To re-import it manually (for example after editing the JSON), choose **Dashboards > New > Import** in Grafana, upload [`grafana/istio-service-mesh-dashboard.json`](./grafana/istio-service-mesh-dashboard.json), and pick the `Managed_Prometheus_...` data source.
 
 **Cleanup:** the PodMonitor and the imported dashboard are part of the base deployment and can stay. Remove the gateway resources:
 
