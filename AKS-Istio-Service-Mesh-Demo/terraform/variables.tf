@@ -39,9 +39,12 @@ variable "node_vm_size" {
 variable "istio_revisions" {
   description = <<-EOT
     Istio control plane revision(s) to install (e.g. ["asm-1-24"]).
-    Leave empty to auto-detect AKS's current default supported revision for
-    `location`/`kubernetes_version` via `az aks mesh get-revisions` (requires
-    an Azure CLI login; see scripts/default-istio-revision.sh).
+    When empty, deploy.sh uses the installed revision from existing Terraform
+    state, or discovers the supported default for a new deployment, and saves
+    it to terraform.tfvars before applying. Direct Terraform runs must configure
+    a nonempty revision list in terraform.tfvars.
+    Keep the selected revision configured after initial deployment; set it
+    explicitly to change revisions.
     Set 2 revisions only while performing a canary minor-version upgrade.
   EOT
   type        = list(string)

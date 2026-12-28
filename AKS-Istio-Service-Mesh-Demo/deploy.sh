@@ -59,6 +59,36 @@ echo ""
 echo -e "${YELLOW}Running terraform init/apply...${NC}"
 pushd "$TF_DIR" >/dev/null
 terraform init -input=false
+
+# Pin the installed revision before apply so a legacy state is migrated without
+# selecting a newer default, and later plans do not need live revision lookup.
+CONFIGURED_ISTIO_REVISIONS=$(printf 'jsonencode(var.istio_revisions)\n' | terraform console -no-color)
+if [[ "$CONFIGURED_ISTIO_REVISIONS" == "[]" ]]; then
+    for TFVARS_FILE in terraform.tfvars terraform.tfvars.json *.auto.tfvars *.auto.tfvars.json; do
+        [[ -f "$TFVARS_FILE" ]] || continue
+        if [[ "$TFVARS_FILE" == *.json ]]; then
+            HAS_ISTIO_REVISIONS=$(jq -e 'has("istio_revisions")' "$TFVARS_FILE" >/dev/null 2>&1 && echo true || echo false)
+        else
+            HAS_ISTIO_REVISIONS=$(grep -Eq '^[[:space:]]*istio_revisions[[:space:]]*=' "$TFVARS_FILE" && echo true || echo false)
+        fi
+        if [[ "$HAS_ISTIO_REVISIONS" == "true" ]]; then
+            echo -e "${RED}Error: 'istio_revisions' is explicitly empty in $TFVARS_FILE. Remove that setting or configure a revision before deploying.${NC}"
+            exit 1
+        fi
+    done
+
+    ISTIO_REVISIONS=$(terraform output -json istio_revisions 2>/dev/null || true)
+    if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^asm-[0-9]+-[0-9]+$"))' >/dev/null 2>&1 <<<"$ISTIO_REVISIONS"; then
+        LOCATION=$(printf 'var.location\n' | terraform console -no-color | tr -d '"')
+        KUBERNETES_VERSION=$(printf 'var.kubernetes_version\n' | terraform console -no-color | tr -d '"')
+        DEFAULT_REVISION=$(bash "$TF_DIR/scripts/default-istio-revision.sh" "$LOCATION" "$KUBERNETES_VERSION" | jq -er '.revision')
+        ISTIO_REVISIONS=$(jq -cn --arg revision "$DEFAULT_REVISION" '[$revision]')
+    fi
+
+    printf '\nistio_revisions = %s\n' "$ISTIO_REVISIONS" >> terraform.tfvars
+    echo -e "${GREEN}✓ Pinned Istio revision(s) in terraform.tfvars: $ISTIO_REVISIONS${NC}"
+fi
+
 terraform apply -auto-approve
 popd >/dev/null
 echo -e "${GREEN}✓ Terraform apply complete${NC}"

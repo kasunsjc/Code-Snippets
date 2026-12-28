@@ -78,7 +78,7 @@ graph TB
 | **`aks-preview` CLI extension** | Required by `deploy.sh` to verify that `az aks mesh get-revisions` is available for Istio revision discovery before Terraform runs. The script installs it if missing and stops if the command remains unavailable. It also provides optional day-2 diagnostics such as `az aks mesh get-upgrades`. |
 | **Terraform >= 1.6** | Provisions the AKS cluster with the add-on enabled. |
 | **kubectl** | Any recent version compatible with your target Kubernetes version. |
-| **jq** | Used by `deploy.sh` (to parse Terraform outputs) and by Terraform itself, via `terraform/scripts/default-istio-revision.sh`, to auto-detect a supported Istio revision when `istio_revisions` is left empty. |
+| **jq** | Used by `deploy.sh` (to parse Terraform outputs and pin Istio revisions) and by `terraform/scripts/default-istio-revision.sh` to discover a supported revision for a new deployment. |
 | **`istioctl` (optional)** | Only needed for advanced day-2 operations such as revision-tag based canary upgrades ([Upgrade the add-on](https://learn.microsoft.com/azure/aks/istio-upgrade)) — not required for this demo. |
 | **AKS cluster version >= 1.23** | Enforced by Terraform/AKS itself; `terraform.tfvars.example` defaults to a recent GA minor version. |
 | No **Open Service Mesh (OSM) add-on** and no **self-managed Istio install** already on the target cluster | The Istio add-on refuses to coexist with either — see [Limitations](#limitations-of-the-aks-istio-add-on). |
@@ -99,7 +99,7 @@ az login
 
 `deploy.sh` provisions AKS with the Istio add-on and observability stack, fetches credentials, creates a `bookinfo` namespace labeled for sidecar injection, and deploys the `bookinfo` sample app into it. The `default` namespace is intentionally left **outside** the mesh so the security lessons can call Bookinfo from there as an external/untrusted client. It does **not** apply any Gateway, VirtualService, traffic-management, or security policies: each concept is an opt-in lesson in the walkthrough below. The external gateway is enabled by default so the ingress lesson can use its public IP; `deploy.sh` also creates a self-signed TLS secret for its HTTPS listener. No DNS record or trusted certificate is configured. Set `external_ingress_gateway_enabled = false` in `terraform.tfvars` if you do not want a public gateway.
 
-To further customize the deployment (region, node size, ingress gateway placement, a pinned Istio revision, etc.), edit `terraform/terraform.tfvars` as needed.
+To further customize the deployment (region, node size, ingress gateway placement, a pinned Istio revision, etc.), edit `terraform/terraform.tfvars` as needed. If `istio_revisions` is empty, `deploy.sh` uses the installed revision from existing Terraform state, or discovers the supported default for a new cluster, and saves the selected revision to `terraform/terraform.tfvars` before applying. Terraform itself no longer performs live revision lookup: direct Terraform runs require a nonempty `istio_revisions` list in `terraform/terraform.tfvars`. Keep the selected revision configured after initial deployment; set it explicitly to perform a canary or other revision upgrade, and return to a single-element list after a canary rather than clearing it.
 
 This demo does not provision Azure DNS, cert-manager, Workload Identity, or a demo-managed DNS A record. When upgrading from an older version that created a DNS record, run `./cleanup.sh` first; its legacy cleanup attempts to remove that record only when the previous Terraform state and rendered gateway IP are available. Verify the old record is gone in Azure DNS if it was important to remove. Remove obsolete DNS and Let's Encrypt entries from your existing `terraform.tfvars`.
 
@@ -145,7 +145,7 @@ kubectl get pods -n bookinfo -o jsonpath='{range .items[*]}{.metadata.name}{"\t"
 
 ### 2. Ingress — Gateway and VirtualService, one concept at a time
 
-**What it demonstrates:** how traffic enters the mesh. A `Gateway` and a `VirtualService` have distinct responsibilities, so this lesson applies them separately. It uses the external gateway's public IP over HTTP and HTTPS. The HTTPS listener terminates TLS with the self-signed `bookinfo-gateway-cert` secret that `deploy.sh` creates in `aks-istio-ingress`, so it works with browsers that default to HTTPS, but they will show a certificate warning (choose **Advanced > Proceed**). No DNS name is configured.
+**What it demonstrates:** how traffic enters the mesh. A `Gateway` and a `VirtualService` have distinct responsibilities, so this lesson applies them separately. It uses the external gateway's public IP over HTTP and HTTPS. The HTTPS listener terminates TLS with the self-signed `bookinfo-gateway-cert` secret that `deploy.sh` creates in `aks-istio-ingress`, the gateway workload namespace, so it works with browsers that default to HTTPS, but they will show a certificate warning (choose **Advanced > Proceed**). No DNS name is configured.
 
 **Setup:** get the gateway IP.
 

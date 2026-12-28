@@ -16,19 +16,6 @@ locals {
   }, var.tags)
 }
 
-# service_mesh_profile.revisions requires >= 1 entry (the provider docs'
-# "leave it empty" claim doesn't hold in practice) - resolve AKS's current
-# default supported revision for this region/Kubernetes version when the
-# caller didn't pin one.
-data "external" "istio_default_revision" {
-  count   = length(var.istio_revisions) == 0 ? 1 : 0
-  program = ["bash", "${path.module}/scripts/default-istio-revision.sh", var.location, var.kubernetes_version]
-}
-
-locals {
-  istio_revisions = length(var.istio_revisions) > 0 ? var.istio_revisions : [data.external.istio_default_revision[0].result.revision]
-}
-
 resource "random_string" "suffix" {
   length  = 5
   upper   = false
@@ -131,11 +118,11 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
 
   # The Istio add-on itself: istiod control plane + optional ingress gateways.
-  # `revisions` is left to the caller - AKS assigns its current default
-  # supported revision when the list is empty and reports it back after apply.
+  # deploy.sh pins the revision in terraform.tfvars; upgrades require an
+  # explicit change to var.istio_revisions.
   service_mesh_profile {
     mode                             = "Istio"
-    revisions                        = local.istio_revisions
+    revisions                        = var.istio_revisions
     internal_ingress_gateway_enabled = var.internal_ingress_gateway_enabled
     external_ingress_gateway_enabled = var.external_ingress_gateway_enabled
   }
@@ -156,6 +143,13 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
 
   tags = local.tags
+
+  lifecycle {
+    precondition {
+      condition     = length(var.istio_revisions) > 0
+      error_message = "Set istio_revisions before running Terraform. Use deploy.sh to discover and pin the current revision."
+    }
+  }
 }
 
 # Managed Prometheus needs a Data Collection Endpoint/Rule wired to the cluster;
