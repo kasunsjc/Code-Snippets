@@ -142,8 +142,8 @@ resource "azurerm_kubernetes_cluster" "this" {
   dynamic "monitor_metrics" {
     for_each = var.enable_monitoring ? [1] : []
     content {
-      annotations_allowed = null
-      labels_allowed      = null
+      annotations_allowed = "pods=[]"
+      labels_allowed      = "pods=[]"
     }
   }
 
