@@ -97,11 +97,11 @@ az login
 ./deploy.sh
 ```
 
-`deploy.sh` provisions AKS with the Istio add-on and observability stack, fetches credentials, creates a `bookinfo` namespace labeled for sidecar injection, and deploys the `bookinfo` sample app into it. The `default` namespace is intentionally left **outside** the mesh so the security lessons can call Bookinfo from there as an external/untrusted client. It does **not** apply any Gateway, VirtualService, traffic-management, or security policies: each concept is an opt-in lesson in the walkthrough below. The external gateway is enabled by default so the ingress lesson can use its public IP; `deploy.sh` also creates a self-signed TLS secret for its HTTPS listener. No DNS record or trusted certificate is configured. Set `external_ingress_gateway_enabled = false` in `terraform.tfvars` if you do not want a public gateway.
+`deploy.sh` provisions AKS with the Istio add-on and observability stack, fetches credentials, creates a `bookinfo` namespace labeled for sidecar injection, and deploys the `bookinfo` sample app into it. The `default` namespace is intentionally left **outside** the mesh so the security lessons can call Bookinfo from there as an external/untrusted client. It does **not** apply any Gateway, VirtualService, traffic-management, or security policies: each concept is an opt-in lesson in the walkthrough below. The external gateway is enabled by default so the ingress lesson can use its public IP; `deploy.sh` also creates a self-signed TLS secret for its HTTPS listener. No DNS record or trusted certificate is configured. Set `external_ingress_gateway_enabled = false` in `terraform.tfvars` if you do not want a public gateway; lessons 2, 4, 5 and 6 route traffic through that gateway, so they will not work without it.
 
 To further customize the deployment (region, node size, ingress gateway placement, a pinned Istio revision, etc.), edit `terraform/terraform.tfvars` as needed. If `istio_revisions` is empty, `deploy.sh` uses the installed revision from existing Terraform state, or discovers the supported default for a new cluster, and saves the selected revision to `terraform/terraform.tfvars` before applying. Terraform itself no longer performs live revision lookup: direct Terraform runs require a nonempty `istio_revisions` list in `terraform/terraform.tfvars`. Keep the selected revision configured after initial deployment; set it explicitly to perform a canary or other revision upgrade, and return to a single-element list after a canary rather than clearing it.
 
-This demo does not provision Azure DNS, cert-manager, Workload Identity, or a demo-managed DNS A record. When upgrading from an older version that created a DNS record, run `./cleanup.sh` first; its legacy cleanup attempts to remove that record only when the previous Terraform state and rendered gateway IP are available. Verify the old record is gone in Azure DNS if it was important to remove. Remove obsolete DNS and Let's Encrypt entries from your existing `terraform.tfvars`.
+This demo does not provision Azure DNS, cert-manager, Workload Identity, or any DNS records.
 
 ---
 
@@ -508,7 +508,7 @@ The add-on uses [canary minor-revision upgrades](https://learn.microsoft.com/azu
 ./cleanup.sh
 ```
 
-Prompts for confirmation, uses the installed Istio revision recorded in Terraform state (or the configured revision as a fallback) for `terraform destroy`, so teardown does not depend on a live Azure compatibility lookup. It then removes local state files and the `.terraform` provider cache, and removes the cluster's context/cluster/user entries from your local `~/.kube/config`. If no revision is available from state or configuration, cleanup stops and asks you to set the installed revision in `terraform.tfvars`. For state created by an older version, cleanup attempts to remove the legacy demo A record when its Terraform outputs and rendered gateway IP are available; verify its removal in Azure DNS if needed. Current deployments do not create or manage DNS records.
+Prompts for confirmation, uses the installed Istio revision recorded in Terraform state (or the configured revision as a fallback) for `terraform destroy`, so teardown does not depend on a live Azure compatibility lookup. It then removes local state files and the `.terraform` provider cache, and removes the cluster's context/cluster/user entries from your local `~/.kube/config`. If no revision is available from state or configuration, cleanup stops and asks you to set the installed revision in `terraform.tfvars`.
 
 ## Troubleshooting
 

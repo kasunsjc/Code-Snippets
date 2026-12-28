@@ -278,7 +278,8 @@ elif [ "$EXTERNAL_GATEWAY_ENABLED" = "true" ]; then
     echo -e "${YELLOW}Gateway IP not ready yet - check later with:${NC}"
     echo "  kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress"
 else
-    echo -e "${BLUE}External gateway:${NC}       Disabled"
+    echo -e "${YELLOW}External gateway is disabled: lessons 2, 4, 5 and 6 need it.${NC}"
+    echo "  Set external_ingress_gateway_enabled = true in terraform.tfvars and rerun ./deploy.sh."
 fi
 GRAFANA_ENDPOINT=$(terraform -chdir="$TF_DIR" output -raw grafana_endpoint 2>/dev/null || true)
 if [ -n "$GRAFANA_ENDPOINT" ] && [ "$GRAFANA_ENDPOINT" != "null" ]; then

@@ -1,14 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 
-RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF_DIR="$SCRIPT_DIR/terraform"
-DNS_RECORD_IP_FILE="$SCRIPT_DIR/.rendered/bookinfo-gateway-ip"
 
 echo -e "${YELLOW}==========================================${NC}"
 echo -e "${YELLOW}AKS Istio Service Mesh Add-on Demo - Cleanup${NC}"
@@ -33,9 +31,7 @@ if [ -d "$TF_DIR" ] && { [ -f "$TF_DIR/terraform.tfstate" ] || [ -f "$TF_DIR/ter
     echo -e "${YELLOW}Initializing Terraform for cleanup...${NC}"
     terraform -chdir="$TF_DIR" init -input=false >/dev/null
 
-    # Capture everything we need for post-destroy cleanup up front - once the
-    # cluster/DNS zone data source's dependent resources are destroyed, the
-    # outputs that reference them can no longer be read from state.
+    # Read outputs before destroy - they are gone from state afterwards.
     CLUSTER_NAME=$(terraform -chdir="$TF_DIR" output -raw aks_cluster_name 2>/dev/null || true)
     RESOURCE_GROUP=$(terraform -chdir="$TF_DIR" output -raw resource_group_name 2>/dev/null || true)
     ISTIO_REVISIONS=$(terraform -chdir="$TF_DIR" output -json istio_revisions 2>/dev/null || true)
@@ -55,34 +51,6 @@ if [ -d "$TF_DIR" ] && { [ -f "$TF_DIR/terraform.tfstate" ] || [ -f "$TF_DIR/ter
         echo "Set istio_revisions in terraform.tfvars to the revision installed on this cluster, then retry cleanup." >&2
         exit 1
     fi
-    DNS_ZONE_NAME=$(terraform -chdir="$TF_DIR" output -raw dns_zone_name 2>/dev/null || true)
-    DNS_ZONE_RESOURCE_GROUP=$(terraform -chdir="$TF_DIR" output -raw dns_zone_resource_group 2>/dev/null || true)
-    BOOKINFO_SUBDOMAIN=$(terraform -chdir="$TF_DIR" output -raw bookinfo_subdomain 2>/dev/null || true)
-    BOOKINFO_GATEWAY_IP=$(tr -d '[:space:]' < "$DNS_RECORD_IP_FILE" 2>/dev/null || true)
-    if [ -n "$DNS_ZONE_NAME" ] && [ -n "$DNS_ZONE_RESOURCE_GROUP" ] && [ -n "$BOOKINFO_SUBDOMAIN" ] && [ -n "$BOOKINFO_GATEWAY_IP" ]; then
-        echo -e "${YELLOW}Removing the demo-managed bookinfo A record from Azure DNS...${NC}"
-        az network dns record-set a remove-record \
-            --resource-group "$DNS_ZONE_RESOURCE_GROUP" --zone-name "$DNS_ZONE_NAME" \
-            --record-set-name "$BOOKINFO_SUBDOMAIN" --ipv4-address "$BOOKINFO_GATEWAY_IP" \
-            --only-show-errors >/dev/null 2>&1 || true
-
-        REMAINING_A_RECORDS=$(az network dns record-set a show \
-            --resource-group "$DNS_ZONE_RESOURCE_GROUP" --zone-name "$DNS_ZONE_NAME" \
-            --name "$BOOKINFO_SUBDOMAIN" --query 'length(arecords)' -o tsv 2>/dev/null || echo "")
-
-        if [ "$REMAINING_A_RECORDS" = "0" ]; then
-            az network dns record-set a delete \
-                --resource-group "$DNS_ZONE_RESOURCE_GROUP" --zone-name "$DNS_ZONE_NAME" \
-                --name "$BOOKINFO_SUBDOMAIN" --yes --only-show-errors >/dev/null 2>&1 || true
-            echo -e "${GREEN}✓ Demo A record removed and empty record set deleted${NC}"
-        else
-            echo -e "${GREEN}✓ Demo A record removed (or already gone)${NC}"
-        fi
-        echo ""
-    elif [ -n "$DNS_ZONE_NAME" ] && [ -n "$DNS_ZONE_RESOURCE_GROUP" ] && [ -n "$BOOKINFO_SUBDOMAIN" ]; then
-        echo -e "${YELLOW}Skipping Azure DNS record cleanup because no tracked demo gateway IP was found.${NC}"
-        echo ""
-    fi
 
     echo -e "${YELLOW}Running terraform destroy...${NC}"
     terraform -chdir="$TF_DIR" destroy -auto-approve -var="istio_revisions=$ISTIO_REVISIONS_COMPACT"
@@ -96,11 +64,6 @@ echo -e "${YELLOW}Removing local Terraform state and provider cache...${NC}"
 rm -f "$TF_DIR"/terraform.tfstate "$TF_DIR"/terraform.tfstate.backup
 rm -rf "$TF_DIR"/.terraform
 echo -e "${GREEN}✓ Local Terraform files removed${NC}"
-echo ""
-
-echo -e "${YELLOW}Removing rendered manifest cache...${NC}"
-rm -rf "$SCRIPT_DIR/.rendered"
-echo -e "${GREEN}✓ .rendered/ removed${NC}"
 echo ""
 
 if [ -n "${CLUSTER_NAME:-}" ] && command -v kubectl &>/dev/null; then

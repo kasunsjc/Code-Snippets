@@ -58,7 +58,7 @@ variable "internal_ingress_gateway_enabled" {
 }
 
 variable "external_ingress_gateway_enabled" {
-  description = "Enable the AKS-managed external Istio ingress gateway (public Azure Load Balancer) for the optional Gateway and VirtualService lessons."
+  description = "Enable the AKS-managed external Istio ingress gateway (public Azure Load Balancer). The ingress, traffic-management, authorization and observability lessons send traffic through it; the internal gateway alone is not used by the demo manifests."
   type        = bool
   default     = true
 }
