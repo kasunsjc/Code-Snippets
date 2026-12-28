@@ -1,0 +1,29 @@
+apiVersion: azmonitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-bookinfo
+  namespace: bookinfo
+spec:
+  labelLimit: 63
+  labelNameLengthLimit: 511
+  labelValueLengthLimit: 1023
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - details
+          - productpage
+          - ratings
+          - reviews
+  podMetricsEndpoints:
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      interval: 30s
+      metricRelabelings:
+        - sourceLabels:
+            - __name__
+          action: keep
+          # envoy_cluster_upstream_cx_active feeds the Control Plane
+          # dashboard's "XDS connections" panel.
+          regex: istio_.*|envoy_cluster_upstream_cx_active

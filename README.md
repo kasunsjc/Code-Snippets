@@ -91,6 +91,8 @@ articles linked below.
   - 📄 README: Yes | 📁 Files: 18
 - **[AKS-Istio-Gateway-API](./AKS-Istio-Gateway-API/)** — > **Blog Reference:** [Announcing Gateway API support for App Routing (preview) — AKS Blog, March 2026](https://blog.aks.azure.com/2026/03/18/app-routing-gateway-api)
   - 📄 README: Yes | 📁 Files: 10
+- **[AKS-Istio-Service-Mesh-Demo](./AKS-Istio-Service-Mesh-Demo/)** — A hands-on deep dive into the **Istio-based service mesh add-on for Azure Kubernetes Service (AKS)**: what it actually installs, mutual TLS, traffic management (canary/weighted routing, header-based routing, fault injection), zero-trust authorization policies, ingress, observability, and — critically — where the managed add-on's guardrails stop and when you should reach for a self-managed, open-source Istio install instead.
+  - 📄 README: Yes | 📁 Files: 21
 - **[AKS-K6-Load-Testing](./AKS-K6-Load-Testing/)** — Load test httpbin through Traefik HTTPS ingress on AKS with Azure DNS, managed Prometheus, and Grafana.
   - 📄 README: Yes | 📁 Files: 21
 - **[AKS-KEDA-Demo](./AKS-KEDA-Demo/)** — A hands-on demo showing how **KEDA (Kubernetes Event-Driven Autoscaling)** works on

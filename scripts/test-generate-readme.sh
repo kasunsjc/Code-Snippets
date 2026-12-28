@@ -40,11 +40,33 @@ cat > "$TEST_REPO/New-Demo/README.md" <<'EOF'
 A new demo README without an H1 heading.
 EOF
 
+printf 'Ignored-Demo/\n' > "$TEST_REPO/.gitignore"
+git -C "$TEST_REPO" init -q
+git -C "$TEST_REPO" config user.name "README generator test"
+git -C "$TEST_REPO" config user.email "readme-generator-test@example.invalid"
+git -C "$TEST_REPO" add .
+git -C "$TEST_REPO" commit -qm "Create README generator fixture"
+
+mkdir -p "$TEST_REPO/Uncommitted-Demo" "$TEST_REPO/Ignored-Demo"
+cat > "$TEST_REPO/Uncommitted-Demo/README.md" <<'EOF'
+# Uncommitted Demo
+A demo not yet added to Git.
+EOF
+cat > "$TEST_REPO/Ignored-Demo/README.md" <<'EOF'
+# Ignored Demo
+This ignored demo should not appear in the catalog.
+EOF
+
 bash "$TEST_REPO/scripts/generate-readme.sh"
 
 grep -Fq "Deploying the AKS Argo CD Extension with App Routing Ingress and Entra ID SSO" "$TEST_REPO/README.md"
 grep -Fq "[BYO CNI on AKS \\| with Cilium](./BYO-CNI-AKS/)" "$TEST_REPO/README.md"
 grep -Fq "| [New-Demo](./New-Demo/)" "$TEST_REPO/README.md"
+grep -Fq "| [Uncommitted-Demo](./Uncommitted-Demo/)" "$TEST_REPO/README.md"
+if grep -Fq "Ignored-Demo" "$TEST_REPO/README.md"; then
+  echo "Ignored demo unexpectedly appeared in the README catalog" >&2
+  exit 1
+fi
 
 harbor_count="$(grep -Fc "| [Harbor Audit Logs in Azure Log Analytics: A Fluent Bit Bridge](https://kasunrajapakse.me/blog/harbor-audit-logs-azure-log-analytics/) | [Harbor on AKS — Terraform + Traefik + cert-manager + Azure DNS](./AKS-Harbor-Registry-Demo/) |" "$TEST_REPO/README.md")"
 if [[ "$harbor_count" -ne 1 ]]; then

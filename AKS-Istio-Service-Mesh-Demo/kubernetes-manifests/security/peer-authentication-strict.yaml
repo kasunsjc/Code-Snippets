@@ -1,0 +1,16 @@
+# Namespace-wide strict mTLS: every sidecar-injected workload in the `bookinfo`
+# namespace must receive traffic over mTLS using certificates issued by istiod.
+# Plaintext traffic (e.g. from a pod in `default`, which has no sidecar) is
+# rejected.
+#
+# To enforce STRICT mode mesh-wide instead, place this policy in the root
+# namespace (aks-istio-system) - see
+# https://istio.io/latest/docs/reference/config/security/peer_authentication/
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: bookinfo
+spec:
+  mtls:
+    mode: STRICT
