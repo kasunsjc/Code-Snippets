@@ -46,7 +46,7 @@ graph TB
         GRAF["Azure Managed Grafana"]
     end
 
-    Internet(("Client")) -->|"http://<gateway-ip>"| LB --> GW
+    Internet(("Client")) -->|"http(s)://<gateway-ip>"| LB --> GW
     GW -->|"Gateway + VirtualService (optional lessons)"| PP
     PP --> RV1 & RV2 & RV3
     RV1 & RV2 & RV3 --> RT
@@ -364,7 +364,7 @@ kubectl apply -f kubernetes-manifests/security/authorization-policy-ratings.yaml
 
 # The meshed client is authenticated (mTLS), but its identity
 # (ns/mesh-client/sa/default) is not the allowed principal -> rejected by ratings
-kubectl exec -n mesh-client curl-mesh -- curl -s --max-time 5 http://ratings.bookinfo:9080/ratings/0
+kubectl exec -n mesh-client curl-mesh -- curl -s --max-time 5 -w "\n" http://ratings.bookinfo:9080/ratings/0
 # -> RBAC: access denied   (HTTP 403)
 
 # The same client can still reach productpage - the policy only selects ratings
@@ -516,6 +516,7 @@ Prompts for confirmation, uses the installed Istio revision recorded in Terrafor
 |---|---|
 | Pods stuck with 1/1 containers instead of 2/2 | Namespace isn't labeled with `istio.io/rev=<revision>` (the generic `istio-injection=enabled` label does **not** work for the add-on), or the pod was created before the label was applied — restart the deployment. |
 | `403 RBAC: access denied` on requests that should be allowed | Check the `AuthorizationPolicy` `selector` and `principals` match the caller's actual ServiceAccount (`kubectl get pod <pod> -o jsonpath='{.spec.serviceAccountName}'`). |
-| `terraform apply`/`plan` fails with `No Istio add-on revision compatible with Kubernetes ...` | No supported Istio revision for your `location`/`kubernetes_version` combo. Run `az aks mesh get-revisions --location <region> -o table` (requires `aks-preview`) and either adjust `kubernetes_version` or pin a supported `istio_revisions` value in `terraform.tfvars`. |
+| `deploy.sh` fails with `No Istio add-on revision compatible with Kubernetes ...` | No supported Istio revision for your `location`/`kubernetes_version` combo. Run `az aks mesh get-revisions --location <region> -o table` (requires `aks-preview`) and either adjust `kubernetes_version` or pin a supported `istio_revisions` value in `terraform.tfvars`. |
 | Ingress gateway has no external IP | Confirm `external_ingress_gateway_enabled = true`; Standard Load Balancer provisioning can take a few minutes. Check `kubectl get svc aks-istio-ingressgateway-external -n aks-istio-ingress -w`. |
 | Gateway IP responds but Bookinfo does not load | Apply the Gateway first, then the VirtualService; check `kubectl get gateway,virtualservice -n bookinfo` and verify the external gateway selector in `ingress/gateway.yaml`. |
+| Grafana shows *No Grafana Role Assigned*, or `deploy.sh` prints *Grafana access not ready yet* | The `Grafana Admin` role Terraform assigns to you can take several minutes to propagate. Wait, then rerun `./deploy.sh` (it is safe to rerun and overwrites the dashboards). |

@@ -104,6 +104,11 @@ resource "azurerm_kubernetes_cluster" "this" {
     vm_size                      = var.node_vm_size
     node_count                   = var.node_count
     only_critical_addons_enabled = false
+
+    # Match the AKS defaults so plans don't show a perpetual diff.
+    upgrade_settings {
+      max_surge = "10%"
+    }
   }
 
   identity {
