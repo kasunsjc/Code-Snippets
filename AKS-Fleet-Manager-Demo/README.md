@@ -188,6 +188,104 @@ kubectl get pods -n fleet-demo --context aks-acc-1-demo
 kubectl get pods -n fleet-demo --context aks-prod-1-demo
 ```
 
+## 🚦 Terraform Staged Upgrade Lab
+
+This optional lab is separate from the Bicep deployment above. It uses Terraform
+to create a Fleet Manager and three small AKS member clusters, grouped and
+tagged as `dev`, `staging`, and `prod`. The reusable `staged-upgrades` strategy
+updates those groups in order, waits five minutes after dev and fifteen minutes
+after staging, then pauses for manual approval before production.
+
+The default Kubernetes versions in `terraform/variables.tf` are examples.
+Before applying, choose an older Kubernetes version and a newer target version
+that are both currently available in your selected region. Check
+`az aks get-versions --location eastus --output table` and override the defaults
+with `-var="kubernetes_version=..."` and
+`-var="target_kubernetes_version=..."` as needed.
+
+### Deploy the upgrade lab
+
+Install Terraform and the latest Azure CLI Fleet extension, then authenticate
+to the subscription where the resources should be created:
+
+```bash
+az login
+az extension add --name fleet
+az extension update --name fleet
+export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+
+terraform -chdir=terraform init
+terraform -chdir=terraform apply
+```
+
+The apply creates a resource group, Fleet Manager, three AKS clusters, three
+Fleet members, and the staged update strategy. Terraform outputs the resource
+group name, fleet name, strategy name, and default target Kubernetes version.
+The clusters use one system node each; provisioning typically takes several
+minutes and incurs Azure charges.
+
+### Create and monitor update runs
+
+Create a full Kubernetes version and node image run, respectively:
+
+```bash
+./update-run.sh create demo-full-upgrade full
+./update-run.sh create demo-node-image node-image
+```
+
+The full run defaults to the configured `target_kubernetes_version`; pass a
+different supported version as the final argument when needed. Monitor a run
+with:
+
+```bash
+./update-run.sh monitor demo-full-upgrade
+```
+
+The JSON response shows stage and group progress. The run proceeds through dev
+and staging, waits the configured intervals, then reports a pending approval
+for prod. Before approving, expect the run output to show:
+
+```text
+dev: complete
+staging: complete
+prod approval gate: Pending
+```
+
+To find pending gates:
+
+```bash
+az fleet gate list \
+  --resource-group "$(terraform -chdir=terraform output -raw resource_group_name)" \
+  --fleet-name "$(terraform -chdir=terraform output -raw fleet_name)" \
+  --state Pending \
+  --output table
+```
+
+Approve the pending gate by its gate name from the list:
+
+```bash
+./update-run.sh approve demo-full-upgrade <gate-name>
+```
+
+Alternatively, approve the pending request from the Fleet Manager's
+**Multi-cluster update** page in the Azure portal. The run then continues to prod.
+Repeat `monitor` to see the resulting stage states.
+
+Stop a run or skip a stage/group when needed:
+
+```bash
+./update-run.sh stop demo-full-upgrade
+./update-run.sh skip demo-full-upgrade Stage:prod
+./update-run.sh skip demo-full-upgrade Group:staging
+```
+
+Do not start a second run while another one is active against the same Fleet.
+When finished, remove only the Terraform lab resources with:
+
+```bash
+terraform -chdir=terraform destroy
+```
+
 ## 🎓 Demo Scenarios
 
 ### Scenario 1: Resource Propagation (PickAll)
