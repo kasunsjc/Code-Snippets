@@ -44,21 +44,18 @@ This demo deploys an AKS Fleet Manager with **six AKS member clusters** organise
 
 ```
 AKS-Fleet-Manager-Demo/
-├── main.bicep                    # Main infrastructure template
-├── main.bicepparam               # Deployment parameters
+├── terraform/                    # Terraform infrastructure
+│   ├── main.tf                  # Fleet, clusters, networking, monitoring, RBAC, update strategy
+│   ├── variables.tf             # Regions, names, and Kubernetes versions
+│   ├── outputs.tf               # Names used by the scripts
+│   └── providers.tf             # azurerm + azapi providers
 ├── deploy.sh                     # Infrastructure deployment script
 ├── deploy-samples.sh             # Sample applications deployment
 ├── connect-cluster.sh            # Connect standalone cluster to fleet
+├── update-run.sh                 # Create/approve/monitor/stop Fleet update runs
 ├── cleanup.sh                    # Resource cleanup script
 ├── commands.sh                   # Useful commands reference
 ├── README.md                     # This file
-├── modules/                      # Bicep modules
-│   ├── fleet-manager.bicep      # Fleet Manager resource
-│   ├── fleet-member.bicep       # Fleet membership configuration
-│   ├── aks-member.bicep         # AKS member cluster
-│   ├── vnet.bicep               # Virtual network
-│   ├── fleet-rbac.bicep         # Fleet RBAC role assignments
-│   └── log-analytics.bicep      # Monitoring workspace
 └── kubernetes-manifests/         # K8s sample manifests
     ├── 00-cluster-resource-placement.yaml
     ├── 01-namespace.yaml
@@ -72,23 +69,30 @@ AKS-Fleet-Manager-Demo/
 
 Before running this demo, ensure you have:
 
-1. **Azure CLI** (version 2.50.0 or later)
+1. **Azure CLI** (version 2.50.0 or later) with the `fleet` extension
    ```bash
    az --version
+   az extension add --name fleet --upgrade
    ```
 
-2. **kubectl** (version 1.28 or later)
+2. **Terraform** (version 1.6 or later)
+   ```bash
+   terraform version
+   ```
+
+3. **kubectl** (version 1.28 or later)
    ```bash
    kubectl version --client
    ```
 
-3. **Azure Subscription** with sufficient permissions to create:
+4. **Azure Subscription** with sufficient permissions to create:
    - AKS Fleet Manager
    - AKS clusters
    - Virtual networks
    - Log Analytics workspace
+   - Role assignments (Owner or User Access Administrator on the subscription)
 
-4. **Resource Providers** registered:
+5. **Resource Providers** registered:
    ```bash
    az provider register --namespace Microsoft.ContainerService
    az provider register --namespace Microsoft.Network
@@ -103,52 +107,36 @@ cd AKS-Fleet-Manager-Demo
 ```
 
 ### 2. Review Configuration
-Edit [main.bicepparam](main.bicepparam) to customize:
-- Azure regions for deployment
-- Environment name
-- Resource tags
+Edit [terraform/variables.tf](terraform/variables.tf) (or pass `-var` flags) to customize:
+- Azure regions for the fleet and the two cluster sites
+- Resource group and environment name
+- `kubernetes_version` (deployed to every cluster) and `target_kubernetes_version`
+  (used by the upgrade lab). Both must be available in your regions:
+  `az aks get-versions --location westeurope --output table`
 
 ### 3. Deploy Infrastructure
 ```bash
 ./deploy.sh
 ```
 
-This script will:
-- Create a resource group
-- Deploy Fleet Manager with hub cluster
+This script uses the active Azure CLI subscription and will:
+- Run `terraform init` and `terraform apply` in [terraform/](terraform/)
+- Create a resource group, Log Analytics workspace, and one VNet per site
+- Deploy Fleet Manager with a hub cluster
 - Deploy **six AKS clusters** organised by environment:
   - **Dev**: `aks-dev-1-demo` (fleet member) + `aks-dev-2-demo` (standalone)
   - **ACC**: `aks-acc-1-demo` + `aks-acc-2-demo` (both fleet members)
   - **Prod**: `aks-prod-1-demo` + `aks-prod-2-demo` (both fleet members)
-- Configure networking and monitoring
-- Register 5 clusters with the fleet (dev-2 excluded for connection demo)
-- Configure kubectl contexts
+- Register 5 clusters with the fleet in the `dev`, `acc`, and `prod` update groups
+  (dev-2 excluded for the connection demo)
+- Create the `staged-upgrades` update strategy (dev → acc → prod with an approval gate)
+- Assign the **Azure Kubernetes Fleet Manager RBAC Cluster Admin** role on the fleet
+  to the identity running Terraform
+- Configure kubectl contexts (`fleet-hub` plus one per cluster)
 
 **Expected time:** 20-25 minutes
 
-### 4. Assign RBAC Permissions
-After deployment, assign the Fleet Manager admin role to access the hub cluster:
-
-```bash
-./assign-fleet-rbac.sh
-```
-
-This assigns the **Azure Kubernetes Fleet Manager RBAC Cluster Admin** role to your user account.
-
-**Alternative: Assign during deployment**
-```bash
-# Get your Object ID
-USER_OBJECT_ID=$(az ad signed-in-user show --query id -o tsv)
-
-# Deploy with RBAC
-az deployment sub create \
-  --location eastus \
-  --template-file main.bicep \
-  --parameters main.bicepparam \
-  --parameters principalId=$USER_OBJECT_ID
-```
-
-### 5. Deploy Sample Applications
+### 4. Deploy Sample Applications
 ```bash
 ./deploy-samples.sh
 ```
@@ -188,41 +176,20 @@ kubectl get pods -n fleet-demo --context aks-acc-1-demo
 kubectl get pods -n fleet-demo --context aks-prod-1-demo
 ```
 
-## 🚦 Terraform Staged Upgrade Lab
+## 🚦 Staged Upgrades with Update Strategies
 
-This optional lab is separate from the Bicep deployment above. It uses Terraform
-to create a Fleet Manager and three small AKS member clusters, grouped and
-tagged as `dev`, `staging`, and `prod`. The reusable `staged-upgrades` strategy
-updates those groups in order, waits five minutes after dev and fifteen minutes
-after staging, then pauses for manual approval before production.
+All clusters are deployed on `kubernetes_version` and the fleet members are placed
+in the `dev`, `acc`, and `prod` update groups. The reusable `staged-upgrades`
+strategy updates those groups in order, waits five minutes after dev and fifteen
+minutes after acc, then pauses for manual approval before production.
 
-The default Kubernetes versions in `terraform/variables.tf` are examples.
-Before applying, choose an older Kubernetes version and a newer target version
-that are both currently available in your selected region. Check
-`az aks get-versions --location eastus --output table` and override the defaults
-with `-var="kubernetes_version=..."` and
-`-var="target_kubernetes_version=..."` as needed.
+Cluster auto-upgrade is disabled and the node OS upgrade channel is set to `None`
+so Fleet update runs are the only thing that upgrades the clusters. Terraform
+ignores later `kubernetes_version` drift, so re-running `terraform apply` after an
+upgrade does not try to downgrade the clusters.
 
-### Deploy the upgrade lab
-
-Install Terraform and the latest Azure CLI Fleet extension, then authenticate
-to the subscription where the resources should be created:
-
-```bash
-az login
-az extension add --name fleet
-az extension update --name fleet
-export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
-
-terraform -chdir=terraform init
-terraform -chdir=terraform apply
-```
-
-The apply creates a resource group, Fleet Manager, three AKS clusters, three
-Fleet members, and the staged update strategy. Terraform outputs the resource
-group name, fleet name, strategy name, and default target Kubernetes version.
-The clusters use one system node each; provisioning typically takes several
-minutes and incurs Azure charges.
+If you connect `aks-dev-2-demo` with `connect-cluster.sh`, it joins the `dev`
+update group and is upgraded in the first stage.
 
 ### Create and monitor update runs
 
@@ -242,12 +209,12 @@ with:
 ```
 
 The JSON response shows stage and group progress. The run proceeds through dev
-and staging, waits the configured intervals, then reports a pending approval
+and acc, waits the configured intervals, then reports a pending approval
 for prod. Before approving, expect the run output to show:
 
 ```text
 dev: complete
-staging: complete
+acc: complete
 prod approval gate: Pending
 ```
 
@@ -276,15 +243,10 @@ Stop a run or skip a stage/group when needed:
 ```bash
 ./update-run.sh stop demo-full-upgrade
 ./update-run.sh skip demo-full-upgrade Stage:prod
-./update-run.sh skip demo-full-upgrade Group:staging
+./update-run.sh skip demo-full-upgrade Group:acc
 ```
 
 Do not start a second run while another one is active against the same Fleet.
-When finished, remove only the Terraform lab resources with:
-
-```bash
-terraform -chdir=terraform destroy
-```
 
 ## 🎓 Demo Scenarios
 
@@ -512,12 +474,9 @@ az monitor log-analytics query \
 
 **Error:** `User does not have access to the resource in Azure. Update role assignment to allow access.`
 
-**Solution:**
+**Solution:** Terraform assigns the role to the identity that ran `deploy.sh`.
+For other users, assign it manually (role assignments can take a few minutes to apply):
 ```bash
-# Run the RBAC assignment script
-./assign-fleet-rbac.sh
-
-# Or assign manually
 az role assignment create \
   --assignee $(az ad signed-in-user show --query id -o tsv) \
   --role "18ab4d3d-a1bf-4477-8ad9-8359bc988f69" \
@@ -574,11 +533,11 @@ To remove all resources:
 ```
 
 This will:
-- Delete the resource group (Fleet Manager + all member clusters)
-- Remove virtual networks and associated resources
-- Clean up kubectl contexts
-
-**Note:** Resource deletion is initiated in the background and may take several minutes to complete.
+- Ask for confirmation
+- Remove the dev-2 fleet membership if it was added with `connect-cluster.sh`
+- Run `terraform destroy` (Fleet Manager, all clusters, networking, monitoring)
+- Remove the `fleet-hub` and cluster kubeconfig contexts, clusters, and users
+- Delete local Terraform state and the `.terraform` provider folder
 
 ## 📚 Additional Resources
 

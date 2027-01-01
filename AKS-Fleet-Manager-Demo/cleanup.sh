@@ -1,83 +1,50 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# AKS Fleet Manager Demo - Cleanup Script
-# This script removes all resources created by the demo
+# Destroy all resources created by the AKS Fleet Manager demo.
 
-set -e
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TF_DIR="$SCRIPT_DIR/terraform"
 
-# Color codes
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
+az account show --output none
+ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
+export ARM_SUBSCRIPTION_ID
 
-# Default resource group name
-DEFAULT_RG="rg-aks-fleet-demo"
-
-echo -e "${RED}======================================${NC}"
-echo -e "${RED}AKS Fleet Manager Demo Cleanup${NC}"
-echo -e "${RED}======================================${NC}"
-echo ""
-
-# Prompt for resource group name
-read -p "Enter the resource group name [$DEFAULT_RG]: " RESOURCE_GROUP
-RESOURCE_GROUP=${RESOURCE_GROUP:-$DEFAULT_RG}
-
-echo ""
-echo -e "${YELLOW}This will delete the following:${NC}"
-echo "  - Resource Group: $RESOURCE_GROUP"
-echo "  - Fleet Manager and all member clusters"
-echo "  - All deployed applications and resources"
-echo "  - Virtual networks and networking resources"
-echo ""
-
-read -p "Are you sure you want to delete all resources? (yes/no) " -r
-echo
-if [[ ! $REPLY =~ ^[Yy][Ee][Ss]$ ]]; then
-    echo "Cleanup cancelled."
-    exit 0
+echo "WARNING: This destroys all demo resources in subscription $ARM_SUBSCRIPTION_ID."
+read -r -p "Continue? (y/N) " confirm
+if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+  echo "Aborted."
+  exit 0
 fi
 
-echo -e "${YELLOW}Starting cleanup...${NC}"
-echo ""
+RESOURCE_GROUP="$(terraform -chdir="$TF_DIR" output -raw resource_group_name 2>/dev/null || true)"
+FLEET_NAME="$(terraform -chdir="$TF_DIR" output -raw fleet_name 2>/dev/null || true)"
+CLUSTER_NAMES="$(terraform -chdir="$TF_DIR" output -raw cluster_names 2>/dev/null || true)"
+STANDALONE_CLUSTER="$(terraform -chdir="$TF_DIR" output -raw standalone_cluster_name 2>/dev/null || true)"
 
-# Check if resource group exists
-if az group exists --name $RESOURCE_GROUP; then
-    echo -e "${YELLOW}Deleting resource group: $RESOURCE_GROUP${NC}"
-    echo "This may take several minutes..."
-    
-    az group delete \
-        --name $RESOURCE_GROUP \
-        --yes \
-        --no-wait
-    
-    echo -e "${GREEN}✓ Resource group deletion initiated${NC}"
-    echo ""
-    echo "The resource group is being deleted in the background."
-    echo "You can check the status with:"
-    echo "  az group show --name $RESOURCE_GROUP"
-else
-    echo -e "${YELLOW}Resource group $RESOURCE_GROUP does not exist${NC}"
+if [[ -n "$STANDALONE_CLUSTER" ]]; then
+  echo "==> Removing the membership created by connect-cluster.sh (if any)..."
+  az fleet member delete -g "$RESOURCE_GROUP" -f "$FLEET_NAME" -n "${STANDALONE_CLUSTER}-member" --yes 2>/dev/null || true
 fi
 
-# Clean up kubectl contexts
-echo -e "${YELLOW}Cleaning up kubectl contexts...${NC}"
-CONTEXTS=$(kubectl config get-contexts -o name 2>/dev/null | grep -iE "fleet|member|hub" || true)
+echo "==> Destroying infrastructure with Terraform..."
+terraform -chdir="$TF_DIR" destroy -auto-approve
 
-if [ ! -z "$CONTEXTS" ]; then
-    for context in $CONTEXTS; do
-        echo "  Removing context: $context"
-        kubectl config delete-context $context 2>/dev/null || true
-        kubectl config delete-cluster $context 2>/dev/null || true
-        kubectl config delete-user $context 2>/dev/null || true
-    done
-    echo -e "${GREEN}✓ Kubectl contexts cleaned up${NC}"
-else
-    echo -e "${YELLOW}No fleet-related contexts found${NC}"
+if command -v kubectl >/dev/null; then
+  echo "==> Removing kubeconfig contexts, clusters and users..."
+  current="$(kubectl config current-context 2>/dev/null || true)"
+  for ctx in fleet-hub $CLUSTER_NAMES; do
+    [[ "$current" == "$ctx" ]] && kubectl config unset current-context >/dev/null
+    cluster="$(kubectl config view -o jsonpath="{.contexts[?(@.name=='$ctx')].context.cluster}")"
+    user="$(kubectl config view -o jsonpath="{.contexts[?(@.name=='$ctx')].context.user}")"
+    kubectl config delete-context "$ctx" 2>/dev/null || true
+    [[ -n "$cluster" ]] && kubectl config delete-cluster "$cluster" 2>/dev/null || true
+    [[ -n "$user" ]] && kubectl config delete-user "$user" 2>/dev/null || true
+  done
 fi
 
-echo ""
-echo -e "${GREEN}======================================${NC}"
-echo -e "${GREEN}Cleanup Complete!${NC}"
-echo -e "${GREEN}======================================${NC}"
-echo ""
+echo "==> Removing local Terraform state and provider files..."
+rm -f "$TF_DIR"/terraform.tfstate "$TF_DIR"/terraform.tfstate.backup
+rm -rf "$TF_DIR/.terraform"
+
+echo "==> Cleanup complete!"

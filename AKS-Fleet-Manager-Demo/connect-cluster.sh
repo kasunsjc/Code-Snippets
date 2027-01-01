@@ -172,6 +172,7 @@ az fleet member create \
     --resource-group "$RESOURCE_GROUP" \
     --name "$MEMBER_NAME" \
     --member-cluster-id "$CLUSTER_RESOURCE_ID" \
+    --update-group dev \
     --output table
 
 if [ $? -eq 0 ]; then
