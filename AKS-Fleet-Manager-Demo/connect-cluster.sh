@@ -22,8 +22,8 @@ if [ -z "$1" ]; then
     echo -e "${YELLOW}Usage: $0 <resource-group-name> [cluster-name]${NC}"
     echo ""
     echo "Examples:"
-    echo "  $0 rg-aks-fleet-demo-01"
-    echo "  $0 rg-aks-fleet-demo-01 aks-dev-2-demo"
+    echo "  $0 rg-aks-fleet-demo"
+    echo "  $0 rg-aks-fleet-demo aks-dev-2-demo"
     exit 1
 fi
 
@@ -172,6 +172,7 @@ az fleet member create \
     --resource-group "$RESOURCE_GROUP" \
     --name "$MEMBER_NAME" \
     --member-cluster-id "$CLUSTER_RESOURCE_ID" \
+    --update-group dev \
     --output table
 
 if [ $? -eq 0 ]; then

@@ -1,0 +1,14 @@
+resource_group_name = "rg-aks-fleet-demo"
+location            = "northeurope"
+environment_name    = "demo"
+
+# Site 1 hosts the *-1 clusters, site 2 hosts the *-2 clusters.
+cluster_locations = {
+  site1 = "swedencentral"
+  site2 = "northeurope"
+}
+
+# Clusters start on kubernetes_version; update-run.sh upgrades them to target_kubernetes_version.
+kubernetes_version        = "1.35"
+target_kubernetes_version = "1.36"
+node_vm_size              = "Standard_D2s_v3"

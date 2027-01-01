@@ -2,16 +2,17 @@
 
 ## Cluster Configuration
 
-This demo deploys **6 AKS clusters** organised by environment:
+This demo deploys **6 AKS clusters** organised by environment. All clusters start on
+`kubernetes_version` from [terraform/variables.tf](terraform/variables.tf) so Fleet update runs can upgrade them:
 
 | Cluster Name | Environment | Location | K8s Version | Fleet Status | Purpose |
 |--------------|-------------|----------|-------------|--------------|---------|
-| aks-dev-1-demo | Dev | westeurope | 1.33.5 | ✅ Connected | Dev fleet member |
-| **aks-dev-2-demo** | Dev | northeurope | 1.33.5 | ⚠️ **Standalone** | **Demo: Connect to Fleet** |
-| aks-acc-1-demo | ACC | westeurope | 1.33.5 | ✅ Connected | ACC fleet member |
-| aks-acc-2-demo | ACC | northeurope | 1.33.5 | ✅ Connected | ACC fleet member |
-| aks-prod-1-demo | Prod | westeurope | 1.32 | ✅ Connected | Prod fleet member |
-| aks-prod-2-demo | Prod | northeurope | 1.32 | ✅ Connected | Prod fleet member |
+| aks-dev-1-demo | Dev | swedencentral | 1.35 | ✅ Connected | Dev fleet member |
+| **aks-dev-2-demo** | Dev | northeurope | 1.35 | ⚠️ **Standalone** | **Demo: Connect to Fleet** |
+| aks-acc-1-demo | ACC | swedencentral | 1.35 | ✅ Connected | ACC fleet member |
+| aks-acc-2-demo | ACC | northeurope | 1.35 | ✅ Connected | ACC fleet member |
+| aks-prod-1-demo | Prod | swedencentral | 1.35 | ✅ Connected | Prod fleet member |
+| aks-prod-2-demo | Prod | northeurope | 1.35 | ✅ Connected | Prod fleet member |
 
 ## Fleet Membership
 
@@ -40,24 +41,24 @@ In production environments, you often have **existing AKS clusters** that need t
 
 ### Option 1: Automated (Recommended for Demos)
 ```bash
-./connect-cluster.sh rg-aks-fleet-demo-01
+./connect-cluster.sh rg-aks-fleet-demo
 ```
 
 ### Option 2: Manual (Step-by-Step Learning)
 ```bash
 # Get Fleet Manager name
-FLEET_NAME=$(az fleet list --resource-group rg-aks-fleet-demo-01 --query "[0].name" -o tsv)
+FLEET_NAME=$(az fleet list --resource-group rg-aks-fleet-demo --query "[0].name" -o tsv)
 
 # Get cluster resource ID
 CLUSTER_ID=$(az aks show \
   --name aks-dev-2-demo \
-  --resource-group rg-aks-fleet-demo-01 \
+  --resource-group rg-aks-fleet-demo \
   --query id -o tsv)
 
 # Create fleet membership
 az fleet member create \
   --fleet-name $FLEET_NAME \
-  --resource-group rg-aks-fleet-demo-01 \
+  --resource-group rg-aks-fleet-demo \
   --name aks-dev-2-demo-member \
   --member-cluster-id $CLUSTER_ID
 
@@ -72,7 +73,7 @@ kubectl get memberclusters
 # List all fleet members
 az fleet member list \
   --fleet-name <fleet-name> \
-  --resource-group rg-aks-fleet-demo-01 \
+  --resource-group rg-aks-fleet-demo \
   --output table
 
 # Should show 5 members initially, 6 after connecting dev-2
@@ -82,7 +83,7 @@ az fleet member list \
 ```bash
 # Get fleet credentials
 az fleet get-credentials \
-  --resource-group rg-aks-fleet-demo-01 \
+  --resource-group rg-aks-fleet-demo \
   --name <fleet-name>
 
 # View member clusters
@@ -96,11 +97,11 @@ kubectl get clusterresourceplacement
 After connecting dev-2, verify that existing workloads propagate:
 
 ```bash
-# Check if fleet-demo namespace exists
-kubectl get namespace fleet-demo --context aks-dev-2-demo
+# Check if demo-app namespace exists
+kubectl get namespace demo-app --context aks-dev-2-demo
 
 # Check if pods are running
-kubectl get pods -n fleet-demo --context aks-dev-2-demo
+kubectl get pods -n demo-app --context aks-dev-2-demo
 
 # If PickAll placements exist, they should automatically include dev-2
 kubectl describe clusterresourceplacement demo-app-placement
@@ -110,7 +111,7 @@ kubectl describe clusterresourceplacement demo-app-placement
 
 All clusters share the following network setup:
 
-### Clusters in West Europe (using vnet1)
+### Clusters in Sweden Central (using vnet1)
 - aks-dev-1-demo (Dev)
 - aks-acc-1-demo (ACC)
 - aks-prod-1-demo (Prod)
@@ -151,7 +152,7 @@ Dev-2 has special tags to identify it as a standalone cluster:
 tags:
   Environment: 'dev'
   Project: 'AKS-Fleet-Manager'
-  ManagedBy: 'Bicep'
+  ManagedBy: 'Terraform'
   Cluster: 'dev-2-standalone'
   Region: 'northeurope'
   Standalone: 'true'
@@ -165,16 +166,16 @@ This makes it easy to identify in Azure Portal or via Azure Resource Graph queri
 If dev-2 doesn't deploy during `./deploy.sh`:
 - Check Azure subscription quota for AKS clusters
 - Verify vnet2 deployed successfully
-- Check deployment logs in Azure Portal
+- Check the `terraform apply` output for errors
 
 ### Connection Fails
 If connecting dev-2 fails:
 ```bash
 # Verify cluster exists
-az aks show --name aks-dev-2-demo --resource-group rg-aks-fleet-demo-01
+az aks show --name aks-dev-2-demo --resource-group rg-aks-fleet-demo
 
 # Check Fleet Manager exists
-az fleet show --name <fleet-name> --resource-group rg-aks-fleet-demo-01
+az fleet show --name <fleet-name> --resource-group rg-aks-fleet-demo
 
 # Verify RBAC permissions
 az role assignment list --scope <cluster-resource-id>

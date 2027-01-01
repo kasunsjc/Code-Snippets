@@ -1,7 +1,16 @@
-# ClusterResourcePlacement with PickN Strategy
-# This demonstrates selecting specific number of clusters
+# Scenario 2: Selective placement with PickN
+#
+# Places the redis-demo workload on exactly ONE member cluster.
+# - requiredDuringScheduling limits candidates to the prod update group
+#   (the fleet.azure.com/group label is set automatically from the Terraform
+#   fleet member "group").
+# - preferredDuringScheduling scores prod clusters in northeurope higher, so the
+#   scheduler picks aks-prod-2-demo. If that cluster leaves the fleet, Fleet
+#   reschedules onto the remaining prod cluster.
+#
+# The Namespace and Deployment below are created on the hub; the CRP propagates them.
 
-apiVersion: placement.kubernetes-fleet.io/v1beta1
+apiVersion: placement.kubernetes-fleet.io/v1
 kind: ClusterResourcePlacement
 metadata:
   name: pickn-demo-placement
@@ -10,11 +19,6 @@ spec:
     - group: ""
       kind: Namespace
       name: pickn-demo
-      version: v1
-    - group: apps
-      kind: Deployment
-      name: redis-demo
-      namespace: pickn-demo
       version: v1
   policy:
     placementType: PickN
@@ -25,7 +29,13 @@ spec:
           clusterSelectorTerms:
             - labelSelector:
                 matchLabels:
-                  fleet.azure.com/member: "true"
+                  fleet.azure.com/group: prod
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              labelSelector:
+                matchLabels:
+                  topology.kubernetes.io/region: northeurope
 ---
 apiVersion: v1
 kind: Namespace

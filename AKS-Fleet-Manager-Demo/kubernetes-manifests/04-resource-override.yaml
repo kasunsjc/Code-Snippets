@@ -1,33 +1,53 @@
-# ClusterResourceOverride Example
-# This demonstrates overriding resources for specific clusters
+# Scenario 3: Per-environment customization with a ResourceOverride
+#
+# The hub keeps a single nginx-demo Deployment (3 replicas). When the
+# demo-app-placement CRP rolls it out, Fleet patches it per member cluster using
+# the fleet.azure.com/group label (dev / acc / prod), which Fleet sets from the
+# Terraform update groups - no manual labelling needed:
+#   dev  -> 1 replica
+#   acc  -> 3 replicas (no rule, hub value)
+#   prod -> 5 replicas
+# Every cluster also gets a fleet-cluster pod label set to its fleet member name
+# via the ${MEMBER-CLUSTER-NAME} variable (for example aks-prod-1-demo-member).
+#
+# Requires Scenario 1 (demo-app-placement) to be applied first.
 
-apiVersion: placement.kubernetes-fleet.io/v1alpha1
-kind: ClusterResourceOverride
+apiVersion: placement.kubernetes-fleet.io/v1
+kind: ResourceOverride
 metadata:
   name: demo-app-override
+  namespace: demo-app
 spec:
-  clusterResourceSelectors:
-    - group: placement.kubernetes-fleet.io
-      kind: ClusterResourcePlacement
-      version: v1beta1
-      name: demo-app-placement
+  placement:
+    name: demo-app-placement
+  resourceSelectors:
+    - group: apps
+      kind: Deployment
+      version: v1
+      name: nginx-demo
   policy:
     overrideRules:
       - clusterSelector:
           clusterSelectorTerms:
             - labelSelector:
                 matchLabels:
-                  environment: production
+                  fleet.azure.com/group: dev
+        jsonPatchOverrides:
+          - op: replace
+            path: /spec/replicas
+            value: 1
+      - clusterSelector:
+          clusterSelectorTerms:
+            - labelSelector:
+                matchLabels:
+                  fleet.azure.com/group: prod
         jsonPatchOverrides:
           - op: replace
             path: /spec/replicas
             value: 5
       - clusterSelector:
-          clusterSelectorTerms:
-            - labelSelector:
-                matchLabels:
-                  environment: development
+          clusterSelectorTerms: []
         jsonPatchOverrides:
-          - op: replace
-            path: /spec/replicas
-            value: 2
+          - op: add
+            path: /spec/template/metadata/labels/fleet-cluster
+            value: "${MEMBER-CLUSTER-NAME}"

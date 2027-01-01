@@ -53,7 +53,7 @@ az fleet member create \
   --member-cluster-id $CLUSTER_RESOURCE_ID
 
 # Or use the helper script
-./connect-cluster.sh rg-aks-fleet-demo-01 aks-dev-2-demo
+./connect-cluster.sh rg-aks-fleet-demo aks-dev-2-demo
 ```
 
 ## Kubernetes Fleet Commands
@@ -114,12 +114,12 @@ kubectl describe clusterresourceoverride <override-name>
 ### Check Resource Propagation
 ```bash
 # Check if resources are propagated to specific cluster
-kubectl get pods -n fleet-demo --context <member-cluster-context>
+kubectl get pods -n demo-app --context <member-cluster-context>
 
 # Compare resources across clusters
 for ctx in $(kubectl config get-contexts -o name | grep aks-member); do
   echo "=== Context: $ctx ==="
-  kubectl get pods -n fleet-demo --context $ctx
+  kubectl get pods -n demo-app --context $ctx
 done
 ```
 

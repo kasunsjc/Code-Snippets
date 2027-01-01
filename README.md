@@ -5,7 +5,7 @@ Welcome to the **Code Snippets Repository**! This repository contains sample cod
 <!-- AUTO-GENERATED CONTENT BELOW - DO NOT EDIT MANUALLY -->
 <!-- Last updated by GitHub Actions -->
 
-> **31 examples** | Kubernetes: 24 | Docker: 4 | Azure: 1 | *Last Updated: December 2026*
+> **31 examples** | Kubernetes: 24 | Docker: 4 | Azure: 1 | *Last Updated: January 2027*
 
 ## 📝 Related Blog Posts
 
@@ -85,7 +85,7 @@ articles linked below.
 - **[AKS-Desktop](./AKS-Desktop/)** — This demo shows how **AKS Desktop** works and how to use **Azure Managed Projects** to deploy and manage applications. We use an **AKS Automatic** cluster because Managed Projects only work with AKS Automatic.
   - 📄 README: Yes | 📁 Files: 8
 - **[AKS-Fleet-Manager-Demo](./AKS-Fleet-Manager-Demo/)** — A comprehensive demonstration of Azure Kubernetes Service (AKS) Fleet Manager capabilities, showcasing multi-cluster orchestration, resource propagation, and centralized management.
-  - 📄 README: Yes | 📁 Files: 21
+  - 📄 README: Yes | 📁 Files: 26
 - **[AKS-Flux-Extension](./AKS-Flux-Extension/)** — Configure AKS with the managed Flux extension and demonstrate GitOps reconciliation with Terraform.
   - 📄 README: Yes | 📁 Files: 26
 - **[AKS-Harbor-Registry-Demo](./AKS-Harbor-Registry-Demo/)** — A basic Harbor container registry install on AKS via Helm, with Terraform provisioning
