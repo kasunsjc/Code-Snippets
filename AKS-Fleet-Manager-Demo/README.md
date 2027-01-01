@@ -175,10 +175,12 @@ This script uses the active Azure CLI subscription and will:
 ```
 
 This deploys:
-- Demo namespace propagated to all clusters
-- NGINX application with PickAll placement
-- Redis application with PickN placement
-- Multi-cluster service example
+- The `demo-app` namespace with the NGINX application on all members (PickAll, Scenario 1)
+- The Redis application on one prod cluster (PickN, Scenario 2)
+- The exported backend service on both prod clusters (ServiceExport, Scenario 4)
+
+The per-environment override (Scenario 3) is applied separately. See
+[Demo Scenarios](#-demo-scenarios) for what each step shows.
 
 ### 5. Verify Deployment
 
@@ -200,13 +202,13 @@ kubectl get clusterresourceplacement
 Check resources in member clusters:
 ```bash
 # Dev Cluster 1
-kubectl get pods -n fleet-demo --context aks-dev-1-demo
+kubectl get pods -n demo-app --context aks-dev-1-demo
 
 # ACC Cluster 1
-kubectl get pods -n fleet-demo --context aks-acc-1-demo
+kubectl get pods -n demo-app --context aks-acc-1-demo
 
 # Prod Cluster 1
-kubectl get pods -n fleet-demo --context aks-prod-1-demo
+kubectl get pods -n demo-app --context aks-prod-1-demo
 ```
 
 ## 🚦 Staged Upgrades with Update Strategies
@@ -283,155 +285,281 @@ Do not start a second run while another one is active against the same Fleet.
 
 ## 🎓 Demo Scenarios
 
-### Scenario 1: Resource Propagation (PickAll)
+The scenarios build on each other and are designed to be run in order from the
+Fleet hub (`kubectl config use-context fleet-hub`). `deploy-samples.sh` applies
+Scenarios 1, 2 and 4 in one go. Run the commands below to present them step by
+step.
 
-Demonstrates deploying resources to all member clusters.
+| # | Scenario | Fleet feature | Manifest | Targets |
+|---|----------|---------------|----------|---------|
+| 1 | Deploy once, run everywhere | `ClusterResourcePlacement` (PickAll) | `00`, `01`, `02` | All 5 members |
+| 2 | Place a workload on one cluster | `ClusterResourcePlacement` (PickN + affinity) | `03` | 1 prod cluster (northeurope preferred) |
+| 3 | Per-environment settings | `ResourceOverride` | `04` | dev = 1, acc = 3, prod = 5 replicas |
+| 4 | Publish a service to the fleet | `ServiceExport` | `05` | Both prod clusters |
+| 5 | Onboard an existing cluster | `az fleet member create` | `connect-cluster.sh` | `aks-dev-2-demo` |
+| 6 | Staged Kubernetes upgrade | Update strategy + update run | `update-run.sh` | dev → acc → (approval) → prod |
+
+### How member clusters are targeted
+
+Fleet automatically labels every `MemberCluster` on the hub. The scenarios use
+these built-in labels instead of hand-made ones, so no manual labelling is needed:
+
+| Label | Example value | Source |
+|-------|---------------|--------|
+| `fleet.azure.com/group` | `dev`, `acc`, `prod` | The `group` of the Terraform fleet member (the update group) |
+| `topology.kubernetes.io/region` | `swedencentral`, `northeurope` | Cluster region |
+| `fleet.azure.com/cluster-name` | `aks-prod-1-demo` | AKS cluster name |
+| `fleet.azure.com/resource-group` | `rg-aks-fleet-demo` | Cluster resource group |
 
 ```bash
-# Apply from fleet hub
+kubectl get memberclusters --show-labels
+```
+
+> **Note:** Fleet reserves namespaces starting with `fleet-` and `kube-` on the hub.
+> That's why the sample app lives in the `demo-app` namespace.
+
+### Scenario 1: Deploy Once, Run Everywhere (PickAll)
+
+**Story:** A platform team owns a shared application that must run on every
+cluster in every environment. Instead of running `kubectl apply` against six
+contexts, they define it once on the hub.
+
+**How it works:**
+1. The `demo-app` namespace, the `nginx-demo` Deployment (3 replicas) and a
+   `LoadBalancer` Service are created on the **hub**. The hub only stores them;
+   no pods run there.
+2. The `demo-app-placement` CRP selects the **namespace**. Selecting a namespace
+   propagates it together with every object inside it.
+3. `placementType: PickAll` with no affinity targets every joined member. Fleet
+   creates a `Work` object per member, and the member agent applies it.
+
+```bash
 kubectl config use-context fleet-hub
 kubectl apply -f kubernetes-manifests/01-namespace.yaml
 kubectl apply -f kubernetes-manifests/02-nginx-deployment.yaml
 kubectl apply -f kubernetes-manifests/00-cluster-resource-placement.yaml
 
-# Verify propagation
+# SCHEDULED and AVAILABLE both become True (takes 1-3 minutes)
 kubectl get clusterresourceplacement demo-app-placement
+# Per-cluster status: Scheduled -> RolloutStarted -> Overridden -> WorkSynchronized -> Applied -> Available
 kubectl describe clusterresourceplacement demo-app-placement
 
-# Check on member clusters
-kubectl get pods -n fleet-demo --context aks-dev-1-demo
-kubectl get pods -n fleet-demo --context aks-acc-1-demo
-kubectl get pods -n fleet-demo --context aks-prod-1-demo
+# The workload runs on every member, each with its own public IP
+for ctx in aks-dev-1-demo aks-acc-1-demo aks-prod-1-demo aks-acc-2-demo aks-prod-2-demo; do
+  kubectl get deploy,svc -n demo-app --context "$ctx"
+done
 ```
 
-**Key Learning:** Resources defined once on the hub are automatically propagated to all matching member clusters.
+**Try it:** Change `replicas` or the image tag in `02-nginx-deployment.yaml` and
+re-apply it to the hub. Fleet creates a new resource snapshot and rolls the
+change out to the members (rolling update, 25% of clusters at a time).
 
-### Scenario 2: Selective Placement (PickN)
+**Key learning:** The hub is the single source of truth. Placements describe
+*where* resources go, not *what* they are.
 
-Demonstrates deploying resources to a specific number of clusters.
+### Scenario 2: Place a Workload on One Cluster (PickN)
+
+**Story:** A Redis cache only needs one copy in production, ideally in
+northeurope. If that cluster goes away, it should move somewhere else
+automatically.
+
+**How it works:** `pickn-demo-placement` uses `placementType: PickN` with
+`numberOfClusters: 1` and two kinds of affinity:
+- **Required:** `fleet.azure.com/group: prod` filters the candidates to
+  `aks-prod-1-demo` and `aks-prod-2-demo`.
+- **Preferred (weight 100):** `topology.kubernetes.io/region: northeurope`
+  scores `aks-prod-2-demo` higher, so it wins.
 
 ```bash
-# Apply PickN placement
 kubectl apply -f kubernetes-manifests/03-pickn-placement.yaml
 
-# Check which cluster was selected
-kubectl describe clusterresourceplacement pickn-demo-placement
+# Only aks-prod-2-demo-member is listed in the placement status
+kubectl get clusterresourceplacement pickn-demo-placement \
+  -o jsonpath='{.status.placementStatuses[*].clusterName}{"\n"}'
+
+kubectl get pods -n pickn-demo --context aks-prod-2-demo   # redis-demo is running
+kubectl get pods -n pickn-demo --context aks-prod-1-demo   # namespace not found
 ```
 
-**Key Learning:** Fleet Manager can intelligently select optimal clusters based on capacity and health.
+**Try it:** Change `numberOfClusters` to `2` and re-apply. Redis is then also
+scheduled to `aks-prod-1-demo`. A value of `3` stays partially fulfilled
+(`SCHEDULED=False`) because only two clusters match the required affinity.
 
-### Scenario 3: Resource Override
+**Key learning:** Required affinity filters clusters, preferred affinity ranks
+them, and `PickN` keeps exactly N copies.
 
-Demonstrates customizing resource configurations per cluster.
+### Scenario 3: Per-Environment Settings (ResourceOverride)
+
+**Story:** The same app needs different sizing per environment: small in dev,
+large in prod. You don't want three copies of the manifest.
+
+**How it works:** The `demo-app-override` `ResourceOverride` in the `demo-app`
+namespace selects the `nginx-demo` Deployment and is bound to
+`demo-app-placement`. As the placement rolls out, Fleet applies JSON patches per
+member based on its `fleet.azure.com/group` label:
+
+| Group | Clusters | Replicas |
+|-------|----------|----------|
+| `dev` | aks-dev-1-demo | 1 (override) |
+| `acc` | aks-acc-1-demo, aks-acc-2-demo | 3 (hub value, no rule) |
+| `prod` | aks-prod-1-demo, aks-prod-2-demo | 5 (override) |
+
+A third rule with an empty `clusterSelectorTerms` matches every cluster. It adds a
+`fleet-cluster` pod label using the `${MEMBER-CLUSTER-NAME}` variable, which Fleet
+replaces with each member's name.
 
 ```bash
-# Label clusters
-kubectl label membercluster <member1-name> environment=production
-kubectl label membercluster <member2-name> environment=development
-
-# Apply override
+# Requires Scenario 1
 kubectl apply -f kubernetes-manifests/04-resource-override.yaml
 
-# Verify different replica counts
-kubectl get deployment nginx-demo -n fleet-demo --context aks-prod-1-demo
-kubectl get deployment nginx-demo -n fleet-demo --context aks-dev-1-demo
+# The placement reports Overridden=True (reason OverriddenSucceeded)
+kubectl describe clusterresourceplacement demo-app-placement | grep -A3 Overridden
+
+for ctx in aks-dev-1-demo aks-acc-1-demo aks-prod-1-demo; do
+  kubectl get deploy nginx-demo -n demo-app --context "$ctx" \
+    -o jsonpath='{.metadata.name} on '"$ctx"': {.spec.replicas} replicas, label fleet-cluster={.spec.template.metadata.labels.fleet-cluster}{"\n"}'
+done
 ```
 
-**Key Learning:** Override policies allow customization while maintaining centralized management.
+The hub copy of the Deployment still says `replicas: 3`. Overrides are applied
+only to what lands on the members.
 
-### Scenario 4: Multi-Cluster Services
+**Key learning:** Keep one base manifest and express environment differences as
+overrides keyed on cluster labels.
 
-Demonstrates service discovery across clusters.
+### Scenario 4: Publish a Service to the Fleet (ServiceExport)
+
+**Story:** A backend service runs in both production clusters, and the platform
+wants the fleet to know where all its endpoints live as the first step toward
+multi-cluster traffic management.
+
+**How it works:**
+1. `multi-cluster-svc-placement` propagates the `multi-cluster-svc` namespace
+   (an `agnhost` backend Deployment, a `ClusterIP` Service and a `ServiceExport`)
+   to clusters where `fleet.azure.com/group=prod`.
+2. On each member, the `ServiceExport` validates the Service and exports it. The
+   hub receives one `InternalServiceExport` per exporting cluster.
 
 ```bash
-# Deploy multi-cluster service
 kubectl apply -f kubernetes-manifests/05-multi-cluster-service.yaml
 
-# Check ServiceExport
-kubectl get serviceexport -n multi-cluster-svc
+# On each prod member: IS-VALID=True, IS-CONFLICTED=False
+kubectl get serviceexport -n multi-cluster-svc --context aks-prod-1-demo
+kubectl get serviceexport -n multi-cluster-svc --context aks-prod-2-demo
 
-# Verify service in member clusters
-kubectl get svc backend-service -n multi-cluster-svc --context aks-dev-1-demo
-kubectl get svc backend-service -n multi-cluster-svc --context aks-prod-1-demo
+# On the hub: one export per member cluster
+kubectl get internalserviceexports -A
 ```
 
-**Key Learning:** Services can be discovered and consumed across cluster boundaries.
+> **Limitation:** Consuming the export with a `MultiClusterService` (cross-cluster
+> Layer 4 load balancing) also requires Azure CNI with VNet-routable pod IPs, and
+> members on the same or peered VNets. This lab uses Azure CNI Overlay and two
+> separate regional VNets, so it demonstrates the export side only. See
+> [multi-cluster L4 load balancing](https://learn.microsoft.com/azure/kubernetes-fleet/l4-load-balancing).
 
-### Scenario 5: Connect Standalone Cluster to Fleet
+**Key learning:** `ServiceExport` makes a service fleet-aware without changing
+the Service itself. `IS-CONFLICTED` flags exports whose specs differ between
+clusters.
 
-Demonstrates adding an existing AKS cluster to a Fleet Manager. The demo includes a Dev cluster (`aks-dev-2-demo`) that is **not connected** to the fleet during initial deployment.
+### Scenario 5: Onboard an Existing Cluster
 
-**Why this matters:** In real-world scenarios, you often have existing AKS clusters that need to be gradually onboarded to a Fleet Manager for centralized management.
+**Story:** `aks-dev-2-demo` is an existing cluster that was never managed by the
+fleet. You onboard it and it immediately receives the fleet's workloads and
+upgrade policy.
+
+**Before:** It doesn't appear in `kubectl get memberclusters`, and
+`kubectl get ns demo-app --context aks-dev-2-demo` returns `NotFound`.
 
 #### Automatic Connection (Using Helper Script)
 
-The easiest way to connect the standalone cluster:
-
 ```bash
-# Connect dev-2 cluster to the fleet
-./connect-cluster.sh rg-aks-fleet-demo-01
+# Connect dev-2 cluster to the fleet (joins the "dev" update group)
+./connect-cluster.sh rg-aks-fleet-demo
 
 # Or specify cluster name explicitly
-./connect-cluster.sh rg-aks-fleet-demo-01 aks-dev-2-demo
+./connect-cluster.sh rg-aks-fleet-demo aks-dev-2-demo
 ```
 
 The script will:
 - Find the Fleet Manager in the resource group
 - Detect standalone clusters not yet connected
-- Create the fleet membership
+- Create the fleet membership in the `dev` update group
 - Verify the connection
 
 #### Manual Connection (Step-by-Step)
 
-For learning purposes, connect the cluster manually:
-
 ```bash
-# 1. Get the resource group name (from deployment outputs)
-RESOURCE_GROUP="rg-aks-fleet-demo-01"
-
-# 2. Get the Fleet Manager name
+RESOURCE_GROUP="rg-aks-fleet-demo"
 FLEET_NAME=$(az fleet list --resource-group $RESOURCE_GROUP --query "[0].name" -o tsv)
-
-# 3. Get the standalone cluster resource ID
 CLUSTER_RESOURCE_ID=$(az aks show \
   --name aks-dev-2-demo \
   --resource-group $RESOURCE_GROUP \
   --query id -o tsv)
 
-# 4. Create fleet membership
 az fleet member create \
   --fleet-name $FLEET_NAME \
   --resource-group $RESOURCE_GROUP \
   --name aks-dev-2-demo-member \
-  --member-cluster-id $CLUSTER_RESOURCE_ID
+  --member-cluster-id $CLUSTER_RESOURCE_ID \
+  --update-group dev
 
-# 5. Verify the connection
-az fleet member list \
-  --fleet-name $FLEET_NAME \
-  --resource-group $RESOURCE_GROUP \
-  --output table
-
-# 6. Check from fleet hub
-kubectl config use-context fleet-hub
-kubectl get memberclusters
+az fleet member list --fleet-name $FLEET_NAME --resource-group $RESOURCE_GROUP --output table
 ```
 
-#### Test Resource Propagation to New Member
-
-After connecting dev-2, test that resources propagate correctly:
+#### What Happens Next
 
 ```bash
-# The existing PickAll placement should now include dev-2
-kubectl get clusterresourceplacement demo-app-placement -o yaml
+kubectl config use-context fleet-hub
 
-# Verify resources deployed to dev-2
-kubectl get pods -n fleet-demo --context aks-dev-2-demo
+# JOINED=True with fleet.azure.com/group=dev (a couple of minutes after creation)
+kubectl get memberclusters --show-labels
 
-# If not yet deployed, apply placement again
-kubectl apply -f kubernetes-manifests/00-cluster-resource-placement.yaml
+# PickAll picks up the new member automatically. No re-apply is needed.
+kubectl get clusterresourceplacement demo-app-placement \
+  -o jsonpath='{.status.placementStatuses[*].clusterName}{"\n"}'
+
+# The dev override applies too: 1 replica
+kubectl get deploy nginx-demo -n demo-app --context aks-dev-2-demo
 ```
 
-**Key Learning:** Fleet Manager automatically propagates existing ClusterResourcePlacements to newly joined members that match the placement criteria.
+Scenario 2 and Scenario 4 don't change, because their required affinity only
+matches `prod`.
+
+**Key learning:** Placements are continuously reconciled. New members that match
+a placement receive its resources and overrides, and the update group puts them
+in the right stage of staged upgrades.
+
+### Scenario 6: Staged Kubernetes Upgrade
+
+**Story:** Upgrade the fleet from `kubernetes_version` (1.35) to
+`target_kubernetes_version` (1.36) safely: dev first, then acc, then prod only
+after a human approves.
+
+See [Staged Upgrades with Update Strategies](#-staged-upgrades-with-update-strategies)
+for the commands. During the run you can show:
+- The dev stage upgrading while acc and prod stay on 1.35
+  (`./update-run.sh monitor <run>`)
+- The five-minute and fifteen-minute soak waits after the dev and acc stages
+- The run pausing on the prod approval gate until `./update-run.sh approve <run> <gate-name>`
+- The Scenario 1 workloads staying available, because upgrades surge nodes
+  (`max_surge = 10%`) and drain them one at a time
+
+**Key learning:** Update groups and strategies turn a fleet upgrade into a
+repeatable, gated rollout instead of a per-cluster manual task.
+
+### Reset the Scenarios
+
+```bash
+kubectl config use-context fleet-hub
+kubectl delete -f kubernetes-manifests/04-resource-override.yaml --ignore-not-found
+kubectl delete -f kubernetes-manifests/05-multi-cluster-service.yaml \
+  -f kubernetes-manifests/03-pickn-placement.yaml \
+  -f kubernetes-manifests/00-cluster-resource-placement.yaml --ignore-not-found
+kubectl delete -f kubernetes-manifests/02-nginx-deployment.yaml \
+  -f kubernetes-manifests/01-namespace.yaml --ignore-not-found
+```
+
+Deleting a placement removes its resources from the member clusters.
 
 ## 🔍 Key Concepts
 
@@ -456,7 +584,7 @@ policy:
         clusterSelectorTerms:
           - labelSelector:
               matchLabels:
-                region: eastus
+                topology.kubernetes.io/region: northeurope
 ```
 
 ### Resource Overrides
@@ -469,7 +597,7 @@ overrideRules:
       clusterSelectorTerms:
         - labelSelector:
             matchLabels:
-              environment: production
+              fleet.azure.com/group: prod
     jsonPatchOverrides:
       - op: replace
         path: /spec/replicas
@@ -498,7 +626,7 @@ All clusters are integrated with Azure Monitor:
 # Query logs via Azure CLI
 az monitor log-analytics query \
   --workspace <workspace-id> \
-  --analytics-query "KubePodInventory | where Namespace == 'fleet-demo'"
+  --analytics-query "KubePodInventory | where Namespace == 'demo-app'"
 ```
 
 ## 🛠️ Troubleshooting

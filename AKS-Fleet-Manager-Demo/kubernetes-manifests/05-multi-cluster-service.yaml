@@ -1,28 +1,40 @@
-# Multi-Cluster Service Export
-# This demonstrates service discovery across member clusters
+# Scenario 4: Exporting a service to the fleet
+#
+# The backend Deployment/Service is propagated to the two prod clusters, and the
+# ServiceExport on each member publishes the service (and its endpoints) to the
+# Fleet hub. The hub then knows where "backend-service" runs across the fleet.
+#
+# Note: consuming the export through a MultiClusterService (cross-cluster L4
+# load balancing) additionally requires Azure CNI with VNet-routable pod IPs and
+# members on the same or peered VNets. This lab uses Azure CNI Overlay and
+# separate regional VNets, so it demonstrates the export side only.
 
+apiVersion: placement.kubernetes-fleet.io/v1
+kind: ClusterResourcePlacement
+metadata:
+  name: multi-cluster-svc-placement
+spec:
+  resourceSelectors:
+    - group: ""
+      kind: Namespace
+      name: multi-cluster-svc
+      version: v1
+  policy:
+    placementType: PickAll
+    affinity:
+      clusterAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          clusterSelectorTerms:
+            - labelSelector:
+                matchLabels:
+                  fleet.azure.com/group: prod
+---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: multi-cluster-svc
   labels:
     app: multi-cluster-demo
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: backend-service
-  namespace: multi-cluster-svc
-  labels:
-    app: backend
-spec:
-  selector:
-    app: backend
-  ports:
-  - protocol: TCP
-    port: 8080
-    targetPort: 8080
-  type: ClusterIP
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -41,12 +53,10 @@ spec:
     spec:
       containers:
       - name: backend
-        image: mcr.microsoft.com/aks/samples/go-backend:v1
+        image: registry.k8s.io/e2e-test-images/agnhost:2.53
+        args: ["netexec", "--http-port=8080"]
         ports:
         - containerPort: 8080
-        env:
-        - name: PORT
-          value: "8080"
         resources:
           requests:
             memory: "64Mi"
@@ -55,8 +65,23 @@ spec:
             memory: "128Mi"
             cpu: "200m"
 ---
-# ServiceExport makes this service available across the fleet
-apiVersion: networking.fleet.azure.com/v1alpha1
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-service
+  namespace: multi-cluster-svc
+  labels:
+    app: backend
+spec:
+  selector:
+    app: backend
+  ports:
+  - protocol: TCP
+    port: 8080
+    targetPort: 8080
+  type: ClusterIP
+---
+apiVersion: networking.fleet.azure.com/v1beta1
 kind: ServiceExport
 metadata:
   name: backend-service

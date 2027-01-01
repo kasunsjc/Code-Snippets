@@ -97,11 +97,11 @@ kubectl get clusterresourceplacement
 After connecting dev-2, verify that existing workloads propagate:
 
 ```bash
-# Check if fleet-demo namespace exists
-kubectl get namespace fleet-demo --context aks-dev-2-demo
+# Check if demo-app namespace exists
+kubectl get namespace demo-app --context aks-dev-2-demo
 
 # Check if pods are running
-kubectl get pods -n fleet-demo --context aks-dev-2-demo
+kubectl get pods -n demo-app --context aks-dev-2-demo
 
 # If PickAll placements exist, they should automatically include dev-2
 kubectl describe clusterresourceplacement demo-app-placement
