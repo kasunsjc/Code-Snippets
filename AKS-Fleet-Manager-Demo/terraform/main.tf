@@ -63,6 +63,11 @@ resource "azurerm_kubernetes_cluster" "member" {
     type = "SystemAssigned"
   }
 
+  # Manual is the AKS default (no node auto-provisioning); stated explicitly for clarity.
+  node_provisioning_profile {
+    mode = "Manual"
+  }
+
   network_profile {
     network_plugin      = "azure"
     network_plugin_mode = "overlay"
