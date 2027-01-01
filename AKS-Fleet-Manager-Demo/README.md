@@ -24,7 +24,7 @@ flowchart TB
         strategy["Update strategy<br/>staged-upgrades"]
     end
 
-    subgraph we["westeurope · vnet-fleet-1-demo"]
+    subgraph we["swedencentral · vnet-fleet-1-demo"]
         direction LR
         dev1["aks-dev-1-demo"]
         acc1["aks-acc-1-demo"]
@@ -138,7 +138,7 @@ Edit [terraform/variables.tf](terraform/variables.tf) (or pass `-var` flags) to 
 - Resource group and environment name
 - `kubernetes_version` (deployed to every cluster) and `target_kubernetes_version`
   (used by the upgrade lab). Both must be available in your regions:
-  `az aks get-versions --location westeurope --output table`
+  `az aks get-versions --location swedencentral --output table`
 
 ### 3. Deploy Infrastructure
 ```bash

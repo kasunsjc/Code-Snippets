@@ -11,7 +11,7 @@ variable "cluster_locations" {
     site2 = string
   })
   default = {
-    site1 = "westeurope"
+    site1 = "swedencentral"
     site2 = "northeurope"
   }
 }

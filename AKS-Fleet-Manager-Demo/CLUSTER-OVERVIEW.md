@@ -7,11 +7,11 @@ This demo deploys **6 AKS clusters** organised by environment. All clusters star
 
 | Cluster Name | Environment | Location | K8s Version | Fleet Status | Purpose |
 |--------------|-------------|----------|-------------|--------------|---------|
-| aks-dev-1-demo | Dev | westeurope | 1.35 | ✅ Connected | Dev fleet member |
+| aks-dev-1-demo | Dev | swedencentral | 1.35 | ✅ Connected | Dev fleet member |
 | **aks-dev-2-demo** | Dev | northeurope | 1.35 | ⚠️ **Standalone** | **Demo: Connect to Fleet** |
-| aks-acc-1-demo | ACC | westeurope | 1.35 | ✅ Connected | ACC fleet member |
+| aks-acc-1-demo | ACC | swedencentral | 1.35 | ✅ Connected | ACC fleet member |
 | aks-acc-2-demo | ACC | northeurope | 1.35 | ✅ Connected | ACC fleet member |
-| aks-prod-1-demo | Prod | westeurope | 1.35 | ✅ Connected | Prod fleet member |
+| aks-prod-1-demo | Prod | swedencentral | 1.35 | ✅ Connected | Prod fleet member |
 | aks-prod-2-demo | Prod | northeurope | 1.35 | ✅ Connected | Prod fleet member |
 
 ## Fleet Membership
@@ -111,7 +111,7 @@ kubectl describe clusterresourceplacement demo-app-placement
 
 All clusters share the following network setup:
 
-### Clusters in West Europe (using vnet1)
+### Clusters in Sweden Central (using vnet1)
 - aks-dev-1-demo (Dev)
 - aks-acc-1-demo (ACC)
 - aks-prod-1-demo (Prod)
