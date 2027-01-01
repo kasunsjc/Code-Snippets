@@ -74,7 +74,8 @@ AKS-Fleet-Manager-Demo/
 │   ├── main.tf                  # Fleet, clusters, networking, monitoring, RBAC, update strategy
 │   ├── variables.tf             # Regions, names, and Kubernetes versions
 │   ├── outputs.tf               # Names used by the scripts
-│   └── providers.tf             # azurerm + azapi providers
+│   ├── providers.tf             # azurerm + azapi providers
+│   └── terraform.tfvars.example # Example variable values
 ├── deploy.sh                     # Infrastructure deployment script
 ├── deploy-samples.sh             # Sample applications deployment
 ├── connect-cluster.sh            # Connect standalone cluster to fleet
@@ -133,7 +134,13 @@ cd AKS-Fleet-Manager-Demo
 ```
 
 ### 2. Review Configuration
-Edit [terraform/variables.tf](terraform/variables.tf) (or pass `-var` flags) to customize:
+Optionally copy the example variables file and edit it. `terraform.tfvars` is gitignored:
+
+```bash
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+```
+
+The variables (defaults in [terraform/variables.tf](terraform/variables.tf)) let you customize:
 - Azure regions for the fleet and the two cluster sites
 - Resource group and environment name
 - `kubernetes_version` (deployed to every cluster) and `target_kubernetes_version`
