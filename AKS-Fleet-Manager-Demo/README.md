@@ -16,28 +16,54 @@ This demo deploys an AKS Fleet Manager with **six AKS member clusters** organise
 
 ## 🏗️ Architecture
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                   AKS Fleet Manager (Hub)                        │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │  ClusterResourcePlacement Controller                      │   │
-│  │  Multi-cluster Service Discovery                         │   │
-│  │  Update Orchestration                                    │   │
-│  └──────────────────────────────────────────────────────────┘   │
-└─────┬──────────┬──────────┬──────────┬──────────┬───────────────┘
-      │          │          │          │          │
-┌─────▼────┐ ┌──▼───────┐ ┌▼────────┐ ┌▼────────┐ ┌▼────────┐
-│ Dev 1    │ │ ACC 1    │ │ ACC 2   │ │ Prod 1  │ │ Prod 2  │
-│(W.Europe)│ │(W.Europe)│ │(N.Europe│ │(W.Europe│ │(N.Europe│
-│ ✅ Fleet  │ │ ✅ Fleet  │ │ ✅ Fleet │ │ ✅ Fleet │ │ ✅ Fleet │
-└──────────┘ └──────────┘ └─────────┘ └─────────┘ └─────────┘
+```mermaid
+flowchart TB
+    subgraph fleet["AKS Fleet Manager · northeurope"]
+        direction LR
+        hub["Hub cluster<br/>resource placement · multi-cluster services"]
+        strategy["Update strategy<br/>staged-upgrades"]
+    end
 
-┌──────────┐
-│ Dev 2    │  ⚠️ Standalone (not in fleet)
-│(N.Europe)│  → Use connect-cluster.sh to join
-│ ⚠️ Alone  │
-└──────────┘
+    subgraph we["westeurope · vnet-fleet-1-demo"]
+        direction LR
+        dev1["aks-dev-1-demo"]
+        acc1["aks-acc-1-demo"]
+        prod1["aks-prod-1-demo"]
+    end
+
+    subgraph ne["northeurope · vnet-fleet-2-demo"]
+        direction LR
+        subgraph ne_members[" "]
+            direction LR
+            acc2["aks-acc-2-demo"]
+            prod2["aks-prod-2-demo"]
+        end
+        dev2["aks-dev-2-demo<br/>⚠️ standalone"]
+    end
+
+    law[("Log Analytics · Container Insights")]
+
+    fleet -- "fleet members" --> we
+    fleet -- "fleet members" --> ne_members
+    fleet -. "connect-cluster.sh" .-> dev2
+    we & ne -. "monitoring" .-> law
+
+    classDef standalone stroke-dasharray: 5 5
+    class dev2 standalone
+    style ne_members fill:none,stroke:none
+```
+
+Fleet members are placed in update groups, and the `staged-upgrades` strategy
+rolls upgrades through them in order:
+
+```mermaid
+flowchart LR
+    dev["Stage: dev<br/>aks-dev-1-demo<br/>(+ aks-dev-2-demo once connected)"]
+    acc["Stage: acc<br/>aks-acc-1-demo<br/>aks-acc-2-demo"]
+    gate{{"✋ Approval gate"}}
+    prod["Stage: prod<br/>aks-prod-1-demo<br/>aks-prod-2-demo"]
+
+    dev -- "wait 5 min" --> acc -- "wait 15 min" --> gate --> prod
 ```
 
 ## 📁 Project Structure
