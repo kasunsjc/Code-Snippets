@@ -14,7 +14,12 @@ terraform {
 }
 
 provider "azurerm" {
-  features {}
+  features {
+    resource_group {
+      # The AKS monitoring add-on creates a ContainerInsights solution outside Terraform.
+      prevent_deletion_if_contains_resources = false
+    }
+  }
 }
 
 provider "azapi" {}
